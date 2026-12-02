@@ -92,6 +92,19 @@ CREATE TABLE IF NOT EXISTS auditoria_equipos_encontrados (
 
 SET @db := DATABASE();
 
+-- Borrador rico de equipos no registrados (formulario completo / PC opcional)
+SET @sql := (
+  SELECT IF(
+    EXISTS(
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = @db AND table_name = 'auditoria_equipos_encontrados' AND column_name = 'payload_json'
+    ),
+    'SELECT 1',
+    'ALTER TABLE auditoria_equipos_encontrados ADD COLUMN payload_json JSON DEFAULT NULL COMMENT ''Borrador completo propuesto por el auditor'''
+  )
+);
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
 SET @sql := (
   SELECT IF(
     EXISTS(

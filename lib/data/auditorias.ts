@@ -13,6 +13,7 @@ import {
   type AuditoriaItem,
   type AuditoriaItemWithEmpresa,
   type AuditoriaWithEmpresa,
+  type AuditoriaEncontradoPayload,
   type CampoAjustable,
   type Equipo,
   type EstadoAjuste,
@@ -26,7 +27,7 @@ import type { EmpresaId } from "@/lib/db"
 import { getPool, getEmpresaIdsForDataLayer, getEmpresaIdsToSearch } from "@/lib/db"
 import { buildEquipoCompositeId, parseId } from "./ids"
 import { actualizarEquipo, getEquipoById } from "./equipos"
-import { actualizarComputadora, getComputadoraSchemaCapabilities } from "./computadora"
+import { actualizarComputadora, getComputadoraByEquipoId, getComputadoraSchemaCapabilities } from "./computadora"
 import { getSucursalesByEmpresa, getSucursalesByEmpresaConCerradas } from "./sucursales"
 import { timed, withTimeout, getEmpresaQueryTimeoutMs } from "./timing"
 import { getCachedIf, cacheKeyForEmpresas, invalidateCachedList } from "./cache"
@@ -401,6 +402,7 @@ type EncontradoRow = {
   modelo: string | null
   numero_serie: string | null
   descripcion: string | null
+  payload_json: string | AuditoriaEncontradoPayload | null
   estado: string
   equipo_creado_id: number | null
   equipo_creado_sucursal_id: number | null
@@ -413,6 +415,35 @@ type EncontradoRow = {
 /** equipo_creado_sucursal_id solo se usa para armar el id compuesto del equipo. */
 type EncontradoInterno = AuditoriaEquipoEncontrado & { _equipo_creado_sucursal_id?: string | null }
 
+const encontradosPayloadCache = new WeakMap<Pool, boolean>()
+
+async function encontradosHasPayloadJson(pool: Pool): Promise<boolean> {
+  const cached = encontradosPayloadCache.get(pool)
+  if (cached != null) return cached
+  try {
+    const [r] = await pool.query<Rows<{ c: number }>>(
+      `SELECT COUNT(*) AS c FROM information_schema.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'auditoria_equipos_encontrados' AND COLUMN_NAME = 'payload_json'`
+    )
+    const ok = Number(Array.isArray(r) && r[0] ? r[0].c : 0) > 0
+    encontradosPayloadCache.set(pool, ok)
+    return ok
+  } catch {
+    encontradosPayloadCache.set(pool, false)
+    return false
+  }
+}
+
+function parseEncontradoPayload(raw: EncontradoRow["payload_json"]): AuditoriaEncontradoPayload | null {
+  if (raw == null) return null
+  if (typeof raw === "object") return raw as AuditoriaEncontradoPayload
+  try {
+    return JSON.parse(String(raw)) as AuditoriaEncontradoPayload
+  } catch {
+    return null
+  }
+}
+
 function mapEncontradoRow(row: EncontradoRow): EncontradoInterno {
   return {
     id: String(row.id),
@@ -424,6 +455,7 @@ function mapEncontradoRow(row: EncontradoRow): EncontradoInterno {
     modelo: row.modelo ?? null,
     numero_serie: row.numero_serie ?? null,
     descripcion: row.descripcion ?? null,
+    payload: parseEncontradoPayload(row.payload_json ?? null),
     estado: (row.estado as EstadoEquipoEncontrado) ?? "Pendiente",
     equipo_creado_id: str(row.equipo_creado_id),
     registrado_por_id: str(row.registrado_por_id),
@@ -435,9 +467,11 @@ function mapEncontradoRow(row: EncontradoRow): EncontradoInterno {
 }
 
 async function queryEncontrados(pool: Pool, where: string, params: unknown[]): Promise<EncontradoInterno[]> {
+  const hasPayload = await encontradosHasPayloadJson(pool)
   const [rows] = await pool.query<Rows<EncontradoRow>>(
     `SELECT enc.id, enc.auditoria_id, a.sucursal_id, enc.tipo_equipo_id, te.nombre AS tipo_equipo,
             enc.marca, enc.modelo, enc.numero_serie, enc.descripcion, enc.estado,
+            ${hasPayload ? "enc.payload_json" : "NULL AS payload_json"},
             enc.equipo_creado_id, eqc.sucursal_id AS equipo_creado_sucursal_id,
             enc.registrado_por_id, NULLIF(TRIM(ur.nombre), '') AS registrado_por_nombre,
             DATE_FORMAT(enc.created_at, ${DATETIME_FMT}) AS created_at,
@@ -457,6 +491,21 @@ async function queryEncontrados(pool: Pool, where: string, params: unknown[]): P
 export async function getEquipoEncontradoById(pool: Pool, encId: string): Promise<AuditoriaEquipoEncontrado | null> {
   const list = await guardTables(() => queryEncontrados(pool, "WHERE enc.id = ?", [encId]))
   return list[0] ?? null
+}
+
+/** Busca un equipo encontrado por id compuesto o numérico en las bases permitidas. */
+export async function findEncontradoInAllBases(
+  id: string
+): Promise<{ encontrado: AuditoriaEquipoEncontrado; pool: Pool; empresaId: EmpresaId } | null> {
+  const { empresaId: onlyEmpresa, numericId } = parseId(id, "recurso")
+  if (!/^\d+$/.test(numericId)) return null
+  const idsToTry = await getEmpresaIdsToSearch(onlyEmpresa)
+  for (const empresaId of idsToTry) {
+    const pool = await getPool(empresaId)
+    const encontrado = await getEquipoEncontradoById(pool, numericId)
+    if (encontrado) return { encontrado, pool, empresaId }
+  }
+  return null
 }
 
 // ---------------------------------------------------------------------
@@ -491,6 +540,7 @@ export type AuditoriaEnCursoEquipo = {
   resultado: ResultadoAuditoriaItem
   datos_correctos: boolean | null
   comentario: string | null
+  incidencia_id: string | null
   fecha_inicio: string
   sucursal_id: string
   revisados: number
@@ -519,11 +569,13 @@ export async function getAuditoriaEnCursoByEquipoId(
         resultado: string
         datos_correctos: number | null
         comentario: string | null
+        incidencia_id: number | null
         fecha_inicio: string
         sucursal_id: number
       }>
     >(
       `SELECT it.id AS item_id, a.id AS auditoria_id, it.resultado, it.datos_correctos, it.comentario,
+              it.incidencia_id,
               DATE_FORMAT(a.fecha_inicio, ${DATE_FMT}) AS fecha_inicio, a.sucursal_id
        FROM auditoria_items it
        JOIN auditorias a ON a.id = it.auditoria_id
@@ -589,6 +641,7 @@ export async function getAuditoriaEnCursoByEquipoId(
     resultado: row.resultado as ResultadoAuditoriaItem,
     datos_correctos: row.datos_correctos == null ? null : Number(row.datos_correctos) === 1,
     comentario: row.comentario ?? null,
+    incidencia_id: row.incidencia_id != null ? String(row.incidencia_id) : null,
     fecha_inicio: row.fecha_inicio,
     sucursal_id: String(row.sucursal_id),
     revisados: Number(count?.revisados ?? 0),
@@ -987,6 +1040,52 @@ async function resolverValoresAjuste(
       const anterior = equipo.uso_computadora ?? "Color Center"
       return { anterior, propuesto, anteriorTexto: anterior, propuestoTexto: propuesto }
     }
+    case "procesador":
+    case "graficos":
+    case "windows_version":
+    case "tipo_almacenamiento":
+    case "ram_gb":
+    case "almacenamiento_gb":
+    case "so_64bits": {
+      if (equipo.tipo_equipo !== "Equipo de Computo") {
+        throw new ClientError("Ese campo solo aplica a equipos de cómputo", 400, "campo")
+      }
+      const pc = await getComputadoraByEquipoId(pool, equipoId)
+      if (campo === "tipo_almacenamiento") {
+        if (propuesto && propuesto !== "SSD" && propuesto !== "HDD") {
+          throw new ClientError("tipo_almacenamiento debe ser SSD o HDD", 400, "valor_propuesto")
+        }
+        const anterior = pc?.tipo_almacenamiento ?? null
+        return { anterior, propuesto, anteriorTexto: anterior, propuestoTexto: propuesto }
+      }
+      if (campo === "ram_gb" || campo === "almacenamiento_gb") {
+        if (propuesto != null && !/^\d+$/.test(propuesto)) {
+          throw new ClientError(`${campo} debe ser un número entero`, 400, "valor_propuesto")
+        }
+        const anterior = pc?.[campo] != null ? String(pc[campo]) : null
+        return { anterior, propuesto, anteriorTexto: anterior, propuestoTexto: propuesto }
+      }
+      if (campo === "so_64bits") {
+        if (propuesto != null && propuesto !== "0" && propuesto !== "1" && propuesto !== "true" && propuesto !== "false") {
+          throw new ClientError("so_64bits inválido", 400, "valor_propuesto")
+        }
+        const propuestoNorm =
+          propuesto == null ? null : propuesto === "1" || propuesto === "true" ? "1" : "0"
+        const anterior = pc?.so_64bits == null ? null : pc.so_64bits ? "1" : "0"
+        const label = (v: string | null) => (v == null ? null : v === "1" ? "Sí" : "No")
+        return {
+          anterior,
+          propuesto: propuestoNorm,
+          anteriorTexto: label(anterior),
+          propuestoTexto: label(propuestoNorm),
+        }
+      }
+      const anterior = textOrNull(pc?.[campo] ?? null)
+      if (propuesto && propuesto.length > 500) {
+        throw new ClientError("El valor propuesto admite hasta 500 caracteres", 400, "valor_propuesto")
+      }
+      return { anterior, propuesto, anteriorTexto: anterior, propuestoTexto: propuesto }
+    }
     case "marca_id":
     case "modelo_id": {
       if (!propuesto || !/^\d+$/.test(propuesto) || Number(propuesto) < 1) {
@@ -1105,6 +1204,42 @@ async function aplicarAjuste(pool: Pool, ajuste: AuditoriaAjuste): Promise<void>
       await actualizarComputadora(pool, equipoId, { uso: valor as UsoComputadora })
       invalidateCachedList("equiposAllBases")
       return
+    case "procesador":
+      await actualizarComputadora(pool, equipoId, { procesador: valor })
+      invalidateCachedList("equiposAllBases")
+      return
+    case "graficos":
+      await actualizarComputadora(pool, equipoId, { graficos: valor })
+      invalidateCachedList("equiposAllBases")
+      return
+    case "windows_version":
+      await actualizarComputadora(pool, equipoId, { windows_version: valor })
+      invalidateCachedList("equiposAllBases")
+      return
+    case "tipo_almacenamiento":
+      await actualizarComputadora(pool, equipoId, {
+        tipo_almacenamiento: (valor as "SSD" | "HDD" | null) ?? null,
+      })
+      invalidateCachedList("equiposAllBases")
+      return
+    case "ram_gb":
+      await actualizarComputadora(pool, equipoId, {
+        ram_gb: valor == null || valor === "" ? null : Number(valor),
+      })
+      invalidateCachedList("equiposAllBases")
+      return
+    case "almacenamiento_gb":
+      await actualizarComputadora(pool, equipoId, {
+        almacenamiento_gb: valor == null || valor === "" ? null : Number(valor),
+      })
+      invalidateCachedList("equiposAllBases")
+      return
+    case "so_64bits":
+      await actualizarComputadora(pool, equipoId, {
+        so_64bits: valor === "1" || valor === "true",
+      })
+      invalidateCachedList("equiposAllBases")
+      return
     case "marca_id": {
       const marcaId = Number(valor)
       // actualizarEquipo deja modelo_id en NULL si no se manda; se conserva si el modelo actual pertenece a la nueva marca.
@@ -1133,6 +1268,8 @@ async function aplicarAjuste(pool: Pool, ajuste: AuditoriaAjuste): Promise<void>
       )
       return
     }
+    default:
+      throw new ClientError(`Campo no aplicable: ${ajuste.campo}`)
   }
 }
 
@@ -1172,16 +1309,48 @@ export async function registrarEquipoEncontrado(
     modelo: string | null
     numero_serie: string | null
     descripcion: string | null
+    payload?: AuditoriaEncontradoPayload | null
     usuarioId: number | null
   }
 ): Promise<AuditoriaEquipoEncontrado> {
   const auditoria = await requireAuditoriaEnCurso(pool, auditoriaId)
-  if (!data.tipo_equipo_id && !data.marca && !data.modelo && !data.numero_serie && !data.descripcion) {
+  const payload = data.payload ?? null
+  if (
+    !data.tipo_equipo_id &&
+    !data.marca &&
+    !data.modelo &&
+    !data.numero_serie &&
+    !data.descripcion &&
+    !payload
+  ) {
     throw new ClientError("Indique al menos tipo, marca, modelo, número de serie o descripción")
   }
   if (data.tipo_equipo_id) {
     const [r] = await pool.query<Rows<{ id: number }>>("SELECT id FROM cat_tipos_equipo WHERE id = ?", [data.tipo_equipo_id])
     if (!(Array.isArray(r) && r[0])) throw new ClientError("Tipo de equipo no encontrado", 400, "tipo_equipo_id")
+  }
+  const hasPayload = await encontradosHasPayloadJson(pool)
+  const payloadJson = payload ? JSON.stringify(payload) : null
+  if (hasPayload) {
+    const [result] = await pool.query(
+      `INSERT INTO auditoria_equipos_encontrados
+         (auditoria_id, tipo_equipo_id, marca, modelo, numero_serie, descripcion, payload_json, estado, registrado_por_id)
+       VALUES (?, ?, ?, ?, ?, ?, CAST(? AS JSON), 'Pendiente', ?)`,
+      [
+        auditoria.id,
+        data.tipo_equipo_id,
+        data.marca,
+        data.modelo,
+        data.numero_serie,
+        data.descripcion,
+        payloadJson,
+        data.usuarioId,
+      ]
+    )
+    invalidateAuditorias()
+    const enc = await getEquipoEncontradoById(pool, String(insertIdOf(result)))
+    if (!enc) throw new Error("No se pudo leer el equipo encontrado")
+    return enc
   }
   const [result] = await pool.query(
     `INSERT INTO auditoria_equipos_encontrados

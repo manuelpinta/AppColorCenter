@@ -24,13 +24,16 @@ import {
 import type {
   AuditoriaDetalleWithEmpresa,
   AuditoriaAjusteWithEmpresa,
+  AuditoriaEncontradoPayload,
   AuditoriaEquipoEncontradoWithEmpresa,
   ColorCenter,
   ResultadoAuditoriaItem,
+  UsoComputadora,
 } from "@/lib/types"
 import type { EquipoWithEmpresa } from "@/lib/types"
 import { ArrowLeft, Loader2, Plus } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { Checkbox } from "@/components/ui/checkbox"
 
 interface AuditoriaChecklistProps {
   auditoria: AuditoriaDetalleWithEmpresa
@@ -294,13 +297,30 @@ function EquiposEncontradosSection({
 }: EncontradosSectionProps) {
   const [showForm, setShowForm] = useState(false)
   const [tipoId, setTipoId] = useState("")
-  const [marca, setMarca] = useState("")
-  const [modelo, setModelo] = useState("")
+  const [marcaId, setMarcaId] = useState("")
+  const [modeloId, setModeloId] = useState("")
   const [serie, setSerie] = useState("")
+  const [estado, setEstado] = useState("Operativo")
+  const [notas, setNotas] = useState("")
   const [descripcion, setDescripcion] = useState("")
+  const [uso, setUso] = useState<UsoComputadora>("Color Center")
+  const [procesador, setProcesador] = useState("")
+  const [ram, setRam] = useState("")
+  const [almacenamiento, setAlmacenamiento] = useState("")
+  const [tipoAlmacenamiento, setTipoAlmacenamiento] = useState("")
+  const [graficos, setGraficos] = useState("")
+  const [windows, setWindows] = useState("")
+  const [so64, setSo64] = useState(true)
   const [tipos, setTipos] = useState<{ id: string; nombre: string }[]>([])
+  const [marcas, setMarcas] = useState<{ id: string; nombre: string }[]>([])
+  const [modelos, setModelos] = useState<{ id: string; nombre: string; marca_id: string }[]>([])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  const tipoNombre = tipos.find((t) => t.id === tipoId)?.nombre ?? null
+  const esComputo = tipoNombre === "Equipo de Computo"
+  const marcaNombre = marcas.find((m) => m.id === marcaId)?.nombre ?? null
+  const modeloNombre = modelos.find((m) => m.id === modeloId)?.nombre ?? null
 
   useEffect(() => {
     if (!showForm) return
@@ -308,30 +328,82 @@ function EquiposEncontradosSection({
       .then((r) => (r.ok ? r.json() : []))
       .then((data) => setTipos(Array.isArray(data) ? data : []))
       .catch(() => setTipos([]))
+    fetch(`/api/catalogos/marcas?empresa_id=${encodeURIComponent(empresaId)}`)
+      .then((r) => (r.ok ? r.json() : []))
+      .then((data) => setMarcas(Array.isArray(data) ? data : []))
+      .catch(() => setMarcas([]))
   }, [showForm, empresaId])
+
+  useEffect(() => {
+    if (!showForm || !marcaId) {
+      setModelos([])
+      return
+    }
+    fetch(
+      `/api/catalogos/modelos?empresa_id=${encodeURIComponent(empresaId)}&marca_id=${encodeURIComponent(marcaId)}`
+    )
+      .then((r) => (r.ok ? r.json() : []))
+      .then((data) => setModelos(Array.isArray(data) ? data : []))
+      .catch(() => setModelos([]))
+  }, [showForm, empresaId, marcaId])
 
   const resetForm = () => {
     setTipoId("")
-    setMarca("")
-    setModelo("")
+    setMarcaId("")
+    setModeloId("")
     setSerie("")
+    setEstado("Operativo")
+    setNotas("")
     setDescripcion("")
+    setUso("Color Center")
+    setProcesador("")
+    setRam("")
+    setAlmacenamiento("")
+    setTipoAlmacenamiento("")
+    setGraficos("")
+    setWindows("")
+    setSo64(true)
     setError(null)
   }
 
   const submit = async () => {
     setError(null)
     setSaving(true)
+    const payload: AuditoriaEncontradoPayload = {
+      tipo_equipo_id: tipoId || null,
+      tipo_equipo: tipoNombre,
+      marca_id: marcaId || null,
+      marca: marcaNombre,
+      modelo_id: modeloId || null,
+      modelo: modeloNombre,
+      numero_serie: serie.trim() || null,
+      estado: estado as AuditoriaEncontradoPayload["estado"],
+      notas: notas.trim() || null,
+      descripcion: descripcion.trim() || null,
+      computadora: esComputo
+        ? {
+            uso,
+            procesador: procesador.trim() || null,
+            ram_gb: ram.trim() ? Number(ram) : null,
+            almacenamiento_gb: almacenamiento.trim() ? Number(almacenamiento) : null,
+            tipo_almacenamiento: (tipoAlmacenamiento as "SSD" | "HDD" | "") || null,
+            graficos: graficos.trim() || null,
+            windows_version: windows.trim() || null,
+            so_64bits: so64,
+          }
+        : null,
+    }
     try {
       const res = await fetch(`/api/auditorias/${auditoriaId}/encontrados`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           tipo_equipo_id: tipoId ? Number(tipoId) : null,
-          marca: marca.trim() || null,
-          modelo: modelo.trim() || null,
+          marca: marcaNombre,
+          modelo: modeloNombre,
           numero_serie: serie.trim() || null,
           descripcion: descripcion.trim() || null,
+          payload,
         }),
       })
       const data = await res.json()
@@ -349,16 +421,21 @@ function EquiposEncontradosSection({
     setSaving(false)
   }
 
-  const estadoEncontradoBadge = (estado: string) => {
-    if (estado === "Pendiente") return <Badge variant="outline">Pendiente</Badge>
-    if (estado === "Dado de alta") return <Badge className="bg-emerald-50 text-emerald-800">Dado de alta</Badge>
-    return <Badge variant="secondary">{estado}</Badge>
+  const estadoEncontradoBadge = (estadoEnc: string) => {
+    if (estadoEnc === "Pendiente") return <Badge variant="outline">Pendiente</Badge>
+    if (estadoEnc === "Dado de alta") return <Badge className="bg-emerald-50 text-emerald-800">Dado de alta</Badge>
+    return <Badge variant="secondary">{estadoEnc}</Badge>
   }
 
   return (
     <section className="space-y-4 mb-8" aria-label="Equipos no registrados">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold">Equipos no registrados</h2>
+        <div>
+          <h2 className="text-lg font-semibold">Equipos no registrados</h2>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            Borrador para soporte: llena lo que sepas (en compus el bloque es opcional).
+          </p>
+        </div>
         {editable && (
           <Button
             type="button"
@@ -380,7 +457,7 @@ function EquiposEncontradosSection({
         <Card>
           <CardContent className="pt-6 space-y-3">
             <div className="space-y-2">
-              <Label>Tipo (opcional)</Label>
+              <Label>Tipo</Label>
               <Select value={tipoId || "__none__"} onValueChange={(v) => setTipoId(v === "__none__" ? "" : v)}>
                 <SelectTrigger className="min-h-11">
                   <SelectValue placeholder="Tipo de equipo" />
@@ -396,8 +473,42 @@ function EquiposEncontradosSection({
               </Select>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <Input placeholder="Marca" value={marca} onChange={(e) => setMarca(e.target.value)} className="min-h-11" />
-              <Input placeholder="Modelo" value={modelo} onChange={(e) => setModelo(e.target.value)} className="min-h-11" />
+              <div className="space-y-1.5">
+                <Label>Marca</Label>
+                <Select
+                  value={marcaId || undefined}
+                  onValueChange={(v) => {
+                    setMarcaId(v)
+                    setModeloId("")
+                  }}
+                >
+                  <SelectTrigger className="min-h-11">
+                    <SelectValue placeholder="Marca" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {marcas.map((m) => (
+                      <SelectItem key={m.id} value={m.id}>
+                        {m.nombre}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Modelo</Label>
+                <Select value={modeloId || undefined} onValueChange={setModeloId} disabled={!marcaId}>
+                  <SelectTrigger className="min-h-11">
+                    <SelectValue placeholder={marcaId ? "Modelo" : "Elige marca"} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {modelos.map((m) => (
+                      <SelectItem key={m.id} value={m.id}>
+                        {m.nombre}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
             <Input
               placeholder="Número de serie"
@@ -405,16 +516,103 @@ function EquiposEncontradosSection({
               onChange={(e) => setSerie(e.target.value)}
               className="min-h-11"
             />
+            <div className="space-y-1.5">
+              <Label>Estado propuesto</Label>
+              <Select value={estado} onValueChange={setEstado}>
+                <SelectTrigger className="min-h-11">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Operativo">Operativo</SelectItem>
+                  <SelectItem value="Mantenimiento">Mantenimiento</SelectItem>
+                  <SelectItem value="Inactivo">Inactivo</SelectItem>
+                  <SelectItem value="Fuera de Servicio">Fuera de Servicio</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
             <Textarea
-              placeholder="Descripción u otras señas"
-              value={descripcion}
-              onChange={(e) => setDescripcion(e.target.value)}
+              placeholder="Notas / descripción u otras señas"
+              value={descripcion || notas}
+              onChange={(e) => {
+                setDescripcion(e.target.value)
+                setNotas(e.target.value)
+              }}
               rows={2}
             />
+
+            {esComputo && (
+              <div className="rounded-lg border p-3 space-y-3">
+                <p className="text-sm font-medium">Computadora (opcional)</p>
+                <p className="text-xs text-muted-foreground">
+                  Si no conoces specs, déjalas vacías; soporte completa al dar de alta.
+                </p>
+                <Select value={uso} onValueChange={(v) => setUso(v as UsoComputadora)}>
+                  <SelectTrigger className="min-h-11">
+                    <SelectValue placeholder="Uso" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Color Center">Color Center</SelectItem>
+                    <SelectItem value="Punto de Venta">Punto de Venta</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Input
+                  placeholder="Procesador"
+                  value={procesador}
+                  onChange={(e) => setProcesador(e.target.value)}
+                  className="min-h-11"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <Input
+                    placeholder="RAM GB"
+                    inputMode="numeric"
+                    value={ram}
+                    onChange={(e) => setRam(e.target.value)}
+                    className="min-h-11"
+                  />
+                  <Input
+                    placeholder="Disco GB"
+                    inputMode="numeric"
+                    value={almacenamiento}
+                    onChange={(e) => setAlmacenamiento(e.target.value)}
+                    className="min-h-11"
+                  />
+                </div>
+                <Select
+                  value={tipoAlmacenamiento || "__none__"}
+                  onValueChange={(v) => setTipoAlmacenamiento(v === "__none__" ? "" : v)}
+                >
+                  <SelectTrigger className="min-h-11">
+                    <SelectValue placeholder="Tipo almacenamiento" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">Sin especificar</SelectItem>
+                    <SelectItem value="SSD">SSD</SelectItem>
+                    <SelectItem value="HDD">HDD</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Input
+                  placeholder="Gráficos"
+                  value={graficos}
+                  onChange={(e) => setGraficos(e.target.value)}
+                  className="min-h-11"
+                />
+                <Input
+                  placeholder="Windows"
+                  value={windows}
+                  onChange={(e) => setWindows(e.target.value)}
+                  className="min-h-11"
+                />
+                <label className="flex items-center gap-2 text-sm min-h-10">
+                  <Checkbox checked={so64} onCheckedChange={(v) => setSo64(v === true)} />
+                  SO 64 bits
+                </label>
+              </div>
+            )}
+
             {error && <p className="text-sm text-destructive">{error}</p>}
             <div className="flex gap-2">
               <Button type="button" className="min-h-11" disabled={saving} onClick={() => void submit()}>
-                {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : "Registrar"}
+                {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : "Enviar borrador a soporte"}
               </Button>
               <Button type="button" variant="ghost" className="min-h-11" onClick={() => setShowForm(false)}>
                 Cancelar
@@ -442,9 +640,17 @@ function EquiposEncontradosSection({
                 </p>
                 <p className="text-muted-foreground text-xs mt-0.5">
                   {[enc.numero_serie && `Serie: ${enc.numero_serie}`, enc.descripcion].filter(Boolean).join(" — ")}
+                  {enc.payload ? " · borrador completo" : ""}
                 </p>
               </div>
-              {estadoEncontradoBadge(enc.estado)}
+              <div className="flex items-center gap-2">
+                {enc.payload && (
+                  <Badge variant="outline" className="text-xs">
+                    Borrador
+                  </Badge>
+                )}
+                {estadoEncontradoBadge(enc.estado)}
+              </div>
             </li>
           ))}
         </ul>

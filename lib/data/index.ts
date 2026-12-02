@@ -129,6 +129,7 @@ export {
   getEquipoEncontradoById,
   getUltimaAuditoriaByEquipoId,
   getAuditoriaEnCursoByEquipoId,
+  findEncontradoInAllBases,
   getAuditoriasAllBases,
   findAuditoriaInAllBases,
   getAjustesPendientesAllBases,

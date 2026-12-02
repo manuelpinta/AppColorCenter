@@ -20,7 +20,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   try {
     const encontrado = await registrarEquipoEncontrado(found.pool, found.auditoria.id, {
-      ...body,
+      tipo_equipo_id: body.tipo_equipo_id,
+      marca: body.marca,
+      modelo: body.modelo,
+      numero_serie: body.numero_serie,
+      descripcion: body.descripcion,
+      payload: (body.payload as import("@/lib/types").AuditoriaEncontradoPayload | null | undefined) ?? null,
       usuarioId: await getSessionUsuarioId(found.pool),
     })
     return NextResponse.json({ encontrado: auditoriaEncontradoWithEmpresa(found.empresaId, encontrado) })

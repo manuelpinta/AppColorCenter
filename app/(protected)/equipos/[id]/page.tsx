@@ -11,7 +11,9 @@ import {
   buildEquipoCompositeId,
   getUltimaAuditoriaByEquipoId,
   getAuditoriaEnCursoByEquipoId,
+  getEquiposBySucursal,
 } from "@/lib/data"
+import type { EquipoWithEmpresa } from "@/lib/types"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { EquipoFotosSection } from "@/components/equipo-fotos-section"
 import { EquipoUltimaAuditoriaCard } from "@/components/equipo-ultima-auditoria-card"
@@ -59,7 +61,7 @@ export default async function EquipoDetailPage({ params }: { params: Promise<{ i
   const { equipo, pool, empresaId } = found
   const compositeId = buildEquipoCompositeId(empresaId, equipo)
 
-  const [sucursales, mantenimientos, movimientos, incidencias, fotos, computadoraOrNull, ultimaAuditoria, auditoriaEnCurso] =
+  const [sucursales, mantenimientos, movimientos, incidencias, fotos, computadoraOrNull, ultimaAuditoria, auditoriaEnCurso, equiposLocal] =
     await Promise.all([
     getSucursalesByEmpresaConCerradas(empresaId),
     getMantenimientosByEquipoId(pool, equipo.id),
@@ -69,9 +71,16 @@ export default async function EquipoDetailPage({ params }: { params: Promise<{ i
     equipo.tipo_equipo === "Equipo de Computo" ? getComputadoraByEquipoId(pool, equipo.id) : Promise.resolve(null),
     showAuditoria ? getUltimaAuditoriaByEquipoId(pool, equipo.id) : Promise.resolve(null),
     showAuditoria ? getAuditoriaEnCursoByEquipoId(pool, equipo.id) : Promise.resolve(null),
+    getEquiposBySucursal(pool, equipo.color_center_id),
   ])
   const colorCenter = sucursales.find((cc) => cc.id === equipo.color_center_id) ?? null
   const computadora = computadoraOrNull
+  const equiposSucursal: EquipoWithEmpresa[] = equiposLocal.map((eq) => ({
+    ...eq,
+    id: buildEquipoCompositeId(empresaId, eq),
+    empresa_id: empresaId,
+  }))
+  const canUploadFotos = canWrite || (canAudit && Boolean(auditoriaEnCurso))
 
   const getEstadoBadge = (estado: string) => {
     switch (estado) {
@@ -205,8 +214,13 @@ export default async function EquipoDetailPage({ params }: { params: Promise<{ i
               <EquipoAuditoriaPanel
                 empresaId={empresaId}
                 equipo={equipo}
+                equipoCompositeId={compositeId}
                 enCurso={auditoriaEnCurso}
                 canAudit={canAudit}
+                fotosCount={fotos.length}
+                computadora={computadora}
+                colorCenters={sucursales.filter((s) => s.id === equipo.color_center_id)}
+                equipos={equiposSucursal}
               />
             ) : (
               <EquipoUltimaAuditoriaCard empresaId={empresaId} ultima={ultimaAuditoria} />
@@ -514,7 +528,7 @@ export default async function EquipoDetailPage({ params }: { params: Promise<{ i
             </Card>
 
             {/* Fotos del equipo (estado, varias con fecha) */}
-            <EquipoFotosSection equipoId={compositeId} fotos={fotos} canWrite={canWrite} />
+            <EquipoFotosSection equipoId={compositeId} fotos={fotos} canWrite={canUploadFotos} />
 
             {/* Historial de movimientos */}
             <Card className="border-0 shadow-sm">

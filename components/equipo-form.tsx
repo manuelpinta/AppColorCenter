@@ -27,7 +27,7 @@ import {
 import { ChevronLeft, Save, Loader2, ChevronDown, Monitor } from "lucide-react"
 import { cn } from "@/lib/utils"
 import Link from "next/link"
-import type { ColorCenter, Empresa, Equipo } from "@/lib/types"
+import type { AuditoriaEncontradoPayload, ColorCenter, Empresa, Equipo } from "@/lib/types"
 import { buildSucursalCompositeIdFromIds, parseSucursalId } from "@/lib/data/ids"
 import { PINTACOMEX_EMPRESA_ID } from "@/lib/empresas-config"
 import type { EquipoComputadora } from "@/lib/types"
@@ -40,6 +40,10 @@ interface EquipoFormProps {
   defaultColorCenterId?: string
   /** Para edición: especificaciones de computadora cuando tipo = Equipo de Computo. */
   computadoraInicial?: EquipoComputadora | null
+  /** Prefill desde borrador de auditoría (equipo no registrado). */
+  auditoriaPrefill?: AuditoriaEncontradoPayload | null
+  /** Tras crear, marca el encontrado como Dado de alta y vincula este id. */
+  encontradoId?: string | null
   /** Para edición multi-DB: empresa de la base donde está el equipo. */
   empresaId?: string
   /** Para edición multi-DB: id compuesto para el redirect (ej. emp-1-42). */
@@ -82,6 +86,8 @@ export function EquipoForm({
   equipo,
   defaultColorCenterId,
   computadoraInicial: computadoraInicialProp,
+  auditoriaPrefill = null,
+  encontradoId = null,
   empresaId: empresaIdProp,
   equipoIdForLink,
   normatividadMode = false,
@@ -120,23 +126,39 @@ export function EquipoForm({
   const [zona, setZona] = useState(initial.zona)
 
   const computadoraInicial =
-    equipo?.tipo_equipo === "Equipo de Computo" ? computadoraInicialProp ?? null : null
+    equipo?.tipo_equipo === "Equipo de Computo"
+      ? computadoraInicialProp ?? null
+      : auditoriaPrefill?.computadora
+        ? {
+            equipo_id: "",
+            uso: (auditoriaPrefill.computadora.uso ?? "Color Center") as "Color Center" | "Punto de Venta",
+            procesador: auditoriaPrefill.computadora.procesador ?? null,
+            ram_gb: auditoriaPrefill.computadora.ram_gb ?? null,
+            almacenamiento_gb: auditoriaPrefill.computadora.almacenamiento_gb ?? null,
+            tipo_almacenamiento: auditoriaPrefill.computadora.tipo_almacenamiento ?? null,
+            graficos: auditoriaPrefill.computadora.graficos ?? null,
+            windows_version: auditoriaPrefill.computadora.windows_version ?? null,
+            so_64bits: auditoriaPrefill.computadora.so_64bits ?? true,
+            created_at: "",
+            updated_at: "",
+          }
+        : null
 
   const [formData, setFormData] = useState({
     color_center_id: initialCcId,
-    tipo_equipo: equipo?.tipo_equipo || "",
-    marca_id: "",
-    modelo_id: "",
-    numero_serie: equipo?.numero_serie || "",
+    tipo_equipo: equipo?.tipo_equipo || auditoriaPrefill?.tipo_equipo || "",
+    marca_id: auditoriaPrefill?.marca_id || "",
+    modelo_id: auditoriaPrefill?.modelo_id || "",
+    numero_serie: equipo?.numero_serie || auditoriaPrefill?.numero_serie || "",
     fecha_compra: equipo?.fecha_compra || "",
     tipo_propiedad: (equipo?.tipo_propiedad ?? "Propio") as "Propio" | "Arrendado",
     arrendador_id: "",
     fecha_vencimiento_arrendamiento: equipo?.fecha_vencimiento_arrendamiento ?? "",
     numero_contrato: equipo?.numero_contrato ?? "",
-    estado: equipo?.estado || "Operativo",
+    estado: equipo?.estado || auditoriaPrefill?.estado || "Operativo",
     ultima_calibracion: equipo?.ultima_calibracion || "",
     proxima_revision: equipo?.proxima_revision || "",
-    notas: equipo?.notas || "",
+    notas: equipo?.notas || auditoriaPrefill?.notas || auditoriaPrefill?.descripcion || "",
     // Especificaciones de computadora (solo cuando tipo = Equipo de Computo)
     computadora: {
       uso: (computadoraInicial?.uso ?? "Color Center") as "Color Center" | "Punto de Venta",
@@ -424,6 +446,17 @@ export function EquipoForm({
       }
       const { equipo: created } = await res.json()
       const redirectId = created?.id
+      if (encontradoId && redirectId) {
+        try {
+          await fetch(`/api/auditorias/encontrados/${encodeURIComponent(encontradoId)}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ estado: "Dado de alta", equipo_creado_id: redirectId }),
+          })
+        } catch {
+          // El equipo ya existe; el link en bandeja se puede completar a mano si falla.
+        }
+      }
       router.push(redirectId ? `/equipos/${redirectId}` : `/sucursales/${formData.color_center_id}`)
       router.refresh()
     } catch (err) {

@@ -188,9 +188,40 @@ export type EstadoAjuste = "Pendiente" | "Aprobado" | "Rechazado"
 export type EstadoEquipoEncontrado = "Pendiente" | "Dado de alta" | "Descartado"
 
 /** Campos del equipo que el auditor puede proponer corregir (soporte aprueba antes de aplicar). */
-export const CAMPOS_AJUSTABLES = ["numero_serie", "marca_id", "modelo_id", "estado", "notas", "uso"] as const
+export const CAMPOS_AJUSTABLES = [
+  "numero_serie",
+  "marca_id",
+  "modelo_id",
+  "estado",
+  "notas",
+  "uso",
+  "procesador",
+  "ram_gb",
+  "almacenamiento_gb",
+  "tipo_almacenamiento",
+  "graficos",
+  "windows_version",
+  "so_64bits",
+] as const
 
 export type CampoAjustable = (typeof CAMPOS_AJUSTABLES)[number]
+
+/** Etiquetas legibles para bandeja y formularios de auditoría. */
+export const CAMPO_AJUSTABLE_LABELS: Record<CampoAjustable, string> = {
+  numero_serie: "Número de serie",
+  marca_id: "Marca",
+  modelo_id: "Modelo",
+  estado: "Estado del equipo",
+  notas: "Notas",
+  uso: "Uso (computadora)",
+  procesador: "Procesador",
+  ram_gb: "RAM (GB)",
+  almacenamiento_gb: "Almacenamiento (GB)",
+  tipo_almacenamiento: "Tipo de almacenamiento",
+  graficos: "Gráficos",
+  windows_version: "Versión de Windows",
+  so_64bits: "SO 64 bits",
+}
 
 /** Datos del equipo para mostrar en renglones de auditoría y ajustes. */
 export interface AuditoriaEquipoResumen {
@@ -270,6 +301,30 @@ export interface AuditoriaAjuste {
   created_at: string
 }
 
+/** Borrador rico de un equipo no registrado (sugerencia para soporte). */
+export type AuditoriaEncontradoPayload = {
+  tipo_equipo_id?: string | null
+  tipo_equipo?: string | null
+  marca_id?: string | null
+  marca?: string | null
+  modelo_id?: string | null
+  modelo?: string | null
+  numero_serie?: string | null
+  estado?: Equipo["estado"] | null
+  notas?: string | null
+  descripcion?: string | null
+  computadora?: {
+    uso?: UsoComputadora | null
+    procesador?: string | null
+    ram_gb?: number | null
+    almacenamiento_gb?: number | null
+    tipo_almacenamiento?: "SSD" | "HDD" | null
+    graficos?: string | null
+    windows_version?: string | null
+    so_64bits?: boolean | null
+  } | null
+}
+
 export interface AuditoriaEquipoEncontrado {
   id: string
   auditoria_id: string
@@ -282,6 +337,8 @@ export interface AuditoriaEquipoEncontrado {
   modelo: string | null
   numero_serie: string | null
   descripcion: string | null
+  /** Borrador completo opcional (JSON) para que soporte cree el equipo prefilling. */
+  payload: AuditoriaEncontradoPayload | null
   estado: EstadoEquipoEncontrado
   equipo_creado_id: string | null
   registrado_por_id: string | null

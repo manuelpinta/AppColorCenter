@@ -17,7 +17,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Badge } from "@/components/ui/badge"
-import type { AuditoriaAjusteWithEmpresa, AuditoriaEquipoEncontradoWithEmpresa, CampoAjustable } from "@/lib/types"
+import type { AuditoriaAjusteWithEmpresa, AuditoriaEquipoEncontradoWithEmpresa } from "@/lib/types"
+import { CAMPO_AJUSTABLE_LABELS } from "@/lib/types"
 import {
   ArrowRight,
   Check,
@@ -30,15 +31,6 @@ import {
   X,
   Link2,
 } from "lucide-react"
-
-const CAMPO_LABELS: Record<CampoAjustable, string> = {
-  numero_serie: "Número de serie",
-  marca_id: "Marca",
-  modelo_id: "Modelo",
-  estado: "Estado",
-  notas: "Notas",
-  uso: "Uso",
-}
 
 function equipoEtiqueta(ajuste: AuditoriaAjusteWithEmpresa): string {
   const eq = ajuste.equipo
@@ -150,7 +142,7 @@ export function AuditoriaAjustesInbox({
             Ajustes pendientes
           </CardTitle>
           <CardDescription>
-            Correcciones propuestas durante auditorías. Al aprobar, el cambio se aplica al equipo.
+            Estas filas son sugerencias del auditor; el maestro del equipo no cambia hasta que apruebes.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -192,7 +184,9 @@ export function AuditoriaAjustesInbox({
                     </div>
 
                     <div className="rounded-md bg-muted/40 px-3 py-2 text-sm">
-                      <span className="text-muted-foreground">{CAMPO_LABELS[ajuste.campo] ?? ajuste.campo}: </span>
+                      <span className="text-muted-foreground">
+                        {CAMPO_AJUSTABLE_LABELS[ajuste.campo] ?? ajuste.campo}:{" "}
+                      </span>
                       <span className="line-through text-muted-foreground">
                         {ajuste.valor_anterior_texto ?? "—"}
                       </span>
@@ -250,7 +244,8 @@ export function AuditoriaAjustesInbox({
             Equipos encontrados pendientes
           </CardTitle>
           <CardDescription>
-            Equipos físicos detectados en auditoría que aún no están en el inventario.
+            Borradores del auditor. Crear equipo abre el formulario prefilling; al guardar se marca
+            «Dado de alta».
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -305,6 +300,32 @@ export function AuditoriaAjustesInbox({
                           <dd>{enc.descripcion}</dd>
                         </div>
                       )}
+                      {enc.payload?.estado && (
+                        <div>
+                          <dt className="text-muted-foreground">Estado propuesto</dt>
+                          <dd>{enc.payload.estado}</dd>
+                        </div>
+                      )}
+                      {enc.payload?.computadora && (
+                        <div className="sm:col-span-2 text-xs text-muted-foreground space-y-0.5">
+                          <p className="font-medium text-foreground">Borrador PC</p>
+                          <p>
+                            {[
+                              enc.payload.computadora.uso && `Uso: ${enc.payload.computadora.uso}`,
+                              enc.payload.computadora.procesador &&
+                                `CPU: ${enc.payload.computadora.procesador}`,
+                              enc.payload.computadora.ram_gb != null &&
+                                `RAM: ${enc.payload.computadora.ram_gb} GB`,
+                              enc.payload.computadora.almacenamiento_gb != null &&
+                                `Disco: ${enc.payload.computadora.almacenamiento_gb} GB`,
+                              enc.payload.computadora.tipo_almacenamiento,
+                              enc.payload.computadora.windows_version,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ") || "Sin specs (auditor no las llenó)"}
+                          </p>
+                        </div>
+                      )}
                       {enc.registrado_por_nombre && (
                         <div>
                           <dt className="text-muted-foreground">Registrado por</dt>
@@ -314,7 +335,9 @@ export function AuditoriaAjustesInbox({
                     </dl>
 
                     <div className="flex flex-wrap gap-2">
-                      <Link href={`/equipos/crear?color_center_id=${encodeURIComponent(sucursalLinkId)}`}>
+                      <Link
+                        href={`/equipos/crear?color_center_id=${encodeURIComponent(sucursalLinkId)}&encontrado_id=${encodeURIComponent(enc.id)}`}
+                      >
                         <Button size="sm" variant="default" className="min-h-[40px] touch-manipulation">
                           <Plus className="h-4 w-4 mr-1.5" />
                           Crear equipo
