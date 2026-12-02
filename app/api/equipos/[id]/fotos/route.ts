@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server"
-import { findEquipoInAllBases, crearFotoEquipo, getEmpresaById } from "@/lib/data"
+import { findEquipoInAllBases, crearFotoEquipo, getEmpresaById, getAuditoriaEnCursoByEquipoId } from "@/lib/data"
 import { getSupabaseServer, SUPABASE_BUCKET_FOTOS } from "@/lib/supabase"
 import { isEmpresaAllowedForRequest } from "@/lib/db"
-import { userCanWrite } from "@/lib/auth-roles"
+import { userCanWrite, userCanAudit } from "@/lib/auth-roles"
 import { apiError } from "@/lib/api-error"
 
 function sanitizeFileName(name: string): string {
@@ -13,9 +13,6 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  if (!(await userCanWrite())) {
-    return NextResponse.json({ error: "No tienes permisos para subir fotos" }, { status: 403 })
-  }
   const { id: equipoIdParam } = await params
   const found = await findEquipoInAllBases(equipoIdParam)
   if (!found) {
@@ -24,6 +21,14 @@ export async function POST(
   const { equipo, pool, empresaId } = found
   if (!(await isEmpresaAllowedForRequest(empresaId))) {
     return NextResponse.json({ error: "No tienes acceso a esta empresa" }, { status: 403 })
+  }
+  const canWrite = await userCanWrite()
+  if (!canWrite) {
+    const canAudit = await userCanAudit()
+    const enCurso = canAudit ? await getAuditoriaEnCursoByEquipoId(pool, equipo.id) : null
+    if (!enCurso) {
+      return NextResponse.json({ error: "No tienes permisos para subir fotos" }, { status: 403 })
+    }
   }
 
   const contentType = request.headers.get("content-type") ?? ""

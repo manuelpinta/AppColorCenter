@@ -21,6 +21,8 @@ import { SucursalFilterCombobox } from "@/components/sucursal-filter-combobox"
 import { ClipboardCheck, Loader2, ChevronRight, Settings2 } from "lucide-react"
 import type { AuditoriaWithEmpresa, ColorCenter, EstadoAuditoria } from "@/lib/types"
 import { parseId, buildSucursalCompositeId } from "@/lib/data/ids"
+import { APP_EMPRESAS } from "@/lib/data/empresas"
+import type { EmpresaId } from "@/lib/empresas-config"
 
 interface AuditoriasContentProps {
   auditorias: AuditoriaWithEmpresa[]
@@ -55,49 +57,71 @@ export function AuditoriasContent({
 }: AuditoriasContentProps) {
   const router = useRouter()
   const [estadoFilter, setEstadoFilter] = useState<"all" | EstadoAuditoria>("all")
+  const [empresaFilter, setEmpresaFilter] = useState("all")
   const [regionFilter, setRegionFilter] = useState("all")
   const [sucursalFilter, setSucursalFilter] = useState("all")
   const [createOpen, setCreateOpen] = useState(false)
-  const [createRegion, setCreateRegion] = useState("all")
+  const [createEmpresa, setCreateEmpresa] = useState("")
+  const [createRegion, setCreateRegion] = useState("")
   const [createSucursal, setCreateSucursal] = useState("")
   const [createNotas, setCreateNotas] = useState("")
   const [createError, setCreateError] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
 
-  const regiones = useMemo(() => {
+  const empresasDisponibles = useMemo(() => {
+    const ids = new Set(
+      colorCenters.filter((c) => !c.cerrada && c.empresa_id).map((c) => c.empresa_id as string)
+    )
+    return APP_EMPRESAS.filter((e) => ids.has(e.id))
+  }, [colorCenters])
+
+  const regionesForFilter = useMemo(() => {
     const set = new Set<string>()
     for (const c of colorCenters) {
       if (c.cerrada) continue
+      if (empresaFilter !== "all" && c.empresa_id !== empresaFilter) continue
       set.add(c.region?.trim() || "(Sin zona)")
     }
     return Array.from(set).sort((a, b) => a.localeCompare(b, "es"))
-  }, [colorCenters])
+  }, [colorCenters, empresaFilter])
+
+  const regionesForCreate = useMemo(() => {
+    const set = new Set<string>()
+    for (const c of colorCenters) {
+      if (c.cerrada) continue
+      if (!createEmpresa || c.empresa_id !== createEmpresa) continue
+      set.add(c.region?.trim() || "(Sin zona)")
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, "es"))
+  }, [colorCenters, createEmpresa])
 
   const colorCentersForCreate = useMemo(() => {
     return colorCenters.filter((c) => {
       if (c.cerrada) return false
-      if (createRegion === "all") return true
-      const r = c.region?.trim() || "(Sin zona)"
-      return r === createRegion
+      if (!createEmpresa || c.empresa_id !== createEmpresa) return false
+      if (!createRegion) return false
+      return (c.region?.trim() || "(Sin zona)") === createRegion
     })
-  }, [colorCenters, createRegion])
+  }, [colorCenters, createEmpresa, createRegion])
 
   const colorCentersForFilter = useMemo(() => {
-    if (regionFilter === "all") return colorCenters
-    return colorCenters.filter((c) => (c.region?.trim() || "(Sin zona)") === regionFilter)
-  }, [colorCenters, regionFilter])
+    return colorCenters.filter((c) => {
+      if (empresaFilter !== "all" && c.empresa_id !== empresaFilter) return false
+      if (regionFilter !== "all" && (c.region?.trim() || "(Sin zona)") !== regionFilter) return false
+      return true
+    })
+  }, [colorCenters, empresaFilter, regionFilter])
 
   const sucursalNombreByKey = useMemo(() => {
-    const map = new Map<string, { region: string }>()
+    const map = new Map<string, { region: string; empresa_id: string }>()
     for (const c of colorCenters) {
       if (!c.empresa_id) continue
-      const key = `${c.empresa_id}|${c.id}`
-      map.set(key, { region: c.region?.trim() || "(Sin zona)" })
-      const composite = buildSucursalCompositeId(
-        c.empresa_id as Parameters<typeof buildSucursalCompositeId>[0],
-        c
+      const info = { region: c.region?.trim() || "(Sin zona)", empresa_id: c.empresa_id }
+      map.set(`${c.empresa_id}|${c.id}`, info)
+      map.set(
+        buildSucursalCompositeId(c.empresa_id as EmpresaId, c),
+        info
       )
-      map.set(composite, { region: c.region?.trim() || "(Sin zona)" })
     }
     return map
   }, [colorCenters])
@@ -105,6 +129,7 @@ export function AuditoriasContent({
   const filtered = useMemo(() => {
     return auditorias.filter((a) => {
       if (estadoFilter !== "all" && a.estado !== estadoFilter) return false
+      if (empresaFilter !== "all" && a.empresa_id !== empresaFilter) return false
       if (!matchesSucursal(a, sucursalFilter)) return false
       if (regionFilter !== "all") {
         const info =
@@ -114,10 +139,11 @@ export function AuditoriasContent({
       }
       return true
     })
-  }, [auditorias, estadoFilter, sucursalFilter, regionFilter, sucursalNombreByKey])
+  }, [auditorias, estadoFilter, empresaFilter, sucursalFilter, regionFilter, sucursalNombreByKey])
 
   const openCreate = () => {
-    setCreateRegion("all")
+    setCreateEmpresa(empresasDisponibles[0]?.id ?? "")
+    setCreateRegion("")
     setCreateSucursal("")
     setCreateNotas("")
     setCreateError(null)
@@ -126,8 +152,16 @@ export function AuditoriasContent({
 
   const handleCreate = async () => {
     setCreateError(null)
+    if (!createEmpresa) {
+      setCreateError("Selecciona la empresa.")
+      return
+    }
+    if (!createRegion) {
+      setCreateError("Selecciona la zona.")
+      return
+    }
     if (!createSucursal || createSucursal === "all") {
-      setCreateError("Selecciona la zona y luego la sucursal a auditar.")
+      setCreateError("Selecciona la sucursal a auditar.")
       return
     }
     const cc = colorCenters.find((c) => {
@@ -229,7 +263,7 @@ export function AuditoriasContent({
             >
               <SelectTrigger
                 aria-label="Estado"
-                className="w-full sm:w-auto sm:min-w-[160px] h-10 min-h-[44px] sm:min-h-0"
+                className="w-full sm:w-auto sm:min-w-[140px] h-10 min-h-[44px] sm:min-h-0"
               >
                 <SelectValue placeholder="Estado" />
               </SelectTrigger>
@@ -237,6 +271,29 @@ export function AuditoriasContent({
                 <SelectItem value="all">Estado: Todas</SelectItem>
                 <SelectItem value="En curso">En curso</SelectItem>
                 <SelectItem value="Cerrada">Cerrada</SelectItem>
+              </SelectContent>
+            </Select>
+            <Select
+              value={empresaFilter}
+              onValueChange={(v) => {
+                setEmpresaFilter(v)
+                setRegionFilter("all")
+                setSucursalFilter("all")
+              }}
+            >
+              <SelectTrigger
+                aria-label="Empresa"
+                className="w-full sm:w-auto sm:min-w-[160px] h-10 min-h-[44px] sm:min-h-0"
+              >
+                <SelectValue placeholder="Empresa" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Empresa: Todas</SelectItem>
+                {empresasDisponibles.map((e) => (
+                  <SelectItem key={e.id} value={e.id}>
+                    {e.nombre}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
             <Select
@@ -248,13 +305,13 @@ export function AuditoriasContent({
             >
               <SelectTrigger
                 aria-label="Zona"
-                className="w-full sm:w-auto sm:min-w-[180px] h-10 min-h-[44px] sm:min-h-0"
+                className="w-full sm:w-auto sm:min-w-[160px] h-10 min-h-[44px] sm:min-h-0"
               >
                 <SelectValue placeholder="Zona" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Zona: Todas</SelectItem>
-                {regiones.map((r) => (
+                {regionesForFilter.map((r) => (
                   <SelectItem key={r} value={r}>
                     {r}
                   </SelectItem>
@@ -368,20 +425,42 @@ export function AuditoriasContent({
           </DialogHeader>
           <div className="space-y-4 py-2">
             <div className="space-y-2">
-              <Label>1. Zona / región</Label>
+              <Label>1. Empresa</Label>
               <Select
-                value={createRegion}
+                value={createEmpresa || undefined}
                 onValueChange={(v) => {
-                  setCreateRegion(v)
+                  setCreateEmpresa(v)
+                  setCreateRegion("")
                   setCreateSucursal("")
                 }}
               >
                 <SelectTrigger className="min-h-11">
-                  <SelectValue placeholder="Elegir zona" />
+                  <SelectValue placeholder="Elegir empresa" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">Todas las zonas</SelectItem>
-                  {regiones.map((r) => (
+                  {empresasDisponibles.map((e) => (
+                    <SelectItem key={e.id} value={e.id}>
+                      {e.nombre}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label>2. Zona / región</Label>
+              <Select
+                value={createRegion || undefined}
+                onValueChange={(v) => {
+                  setCreateRegion(v)
+                  setCreateSucursal("")
+                }}
+                disabled={!createEmpresa}
+              >
+                <SelectTrigger className="min-h-11">
+                  <SelectValue placeholder={createEmpresa ? "Elegir zona" : "Primero elige empresa"} />
+                </SelectTrigger>
+                <SelectContent>
+                  {regionesForCreate.map((r) => (
                     <SelectItem key={r} value={r}>
                       {r}
                     </SelectItem>
@@ -390,17 +469,17 @@ export function AuditoriasContent({
               </Select>
             </div>
             <div className="space-y-2">
-              <Label>2. Sucursal donde estás</Label>
+              <Label>3. Sucursal donde estás</Label>
               <SucursalFilterCombobox
                 value={createSucursal}
                 onValueChange={setCreateSucursal}
                 colorCenters={colorCentersForCreate}
-                placeholder="Seleccionar sucursal"
+                placeholder={createRegion ? "Seleccionar sucursal" : "Primero elige zona"}
                 allowAll={false}
                 triggerClassName="w-full min-h-11"
               />
               <p className="text-xs text-muted-foreground">
-                Al crear se abre el checklist con los datos del sistema para contrastarlos en sitio.
+                Al crear se abre la lista de equipos; el check vive en cada ficha.
               </p>
             </div>
             <div className="space-y-2">

@@ -439,7 +439,21 @@ function optionalRefId(kind: ParseIdKind, message: string) {
 
 const resultadoAuditoriaItemEnum = enumField(["Pendiente", "Encontrado", "No encontrado"], "resultado inválido")
 const campoAjustableEnum = enumField(
-  ["numero_serie", "marca_id", "modelo_id", "estado", "notas", "uso"],
+  [
+    "numero_serie",
+    "marca_id",
+    "modelo_id",
+    "estado",
+    "notas",
+    "uso",
+    "procesador",
+    "ram_gb",
+    "almacenamiento_gb",
+    "tipo_almacenamiento",
+    "graficos",
+    "windows_version",
+    "so_64bits",
+  ],
   "campo no ajustable"
 )
 const estadoEquipoEncontradoEnum = enumField(["Pendiente", "Dado de alta", "Descartado"], "estado inválido")
@@ -499,6 +513,7 @@ export const auditoriaEncontradoCreateSchema = z.object({
   modelo: optionalNullableText.transform((value) => value ?? null),
   numero_serie: optionalNullableText.transform((value) => value ?? null),
   descripcion: optionalNullableText.transform((value) => value ?? null),
+  payload: z.record(z.unknown()).nullable().optional(),
 })
 
 export const auditoriaEncontradoPatchSchema = z
