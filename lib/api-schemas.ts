@@ -163,6 +163,7 @@ function colorCenterRef(message: string) {
 }
 
 const computadoraSchema = z.object({
+  uso: z.enum(["Color Center", "Punto de Venta"]).optional(),
   procesador: optionalNullableText,
   ram_gb: nonNegativeInt("ram_gb inválido").optional(),
   almacenamiento_gb: nonNegativeInt("almacenamiento_gb inválido").optional(),
@@ -287,7 +288,35 @@ export const incidenciaCreateSchema = z.object({
   severidad: z.union([severidadEnum, z.null(), z.literal("")]).optional().transform((value) => value || null),
   estado: estadoIncidenciaEnum.optional(),
   notas: optionalNullableText,
+  /** Auditoría de origen (id compuesto `emp-X-n` o numérico). */
+  auditoria_id: z
+    .union([z.string(), z.number(), z.null()])
+    .optional()
+    .transform((value) => {
+      if (value == null) return null
+      const text = String(value).trim()
+      return text === "" ? null : text
+    }),
 })
+
+export const incidenciaUpdateSchema = z
+  .object({
+    estado: estadoIncidenciaEnum.optional(),
+    severidad: z
+      .union([severidadEnum, z.null(), z.literal("")])
+      .optional()
+      .transform((value) => (value === undefined ? undefined : value || null)),
+    notas: optionalNullableText,
+    descripcion: z.string().trim().min(1, "descripcion es requerido").optional(),
+  })
+  .refine(
+    (data) =>
+      data.estado !== undefined ||
+      data.severidad !== undefined ||
+      data.notas !== undefined ||
+      data.descripcion !== undefined,
+    "Enviar estado, severidad, notas y/o descripcion"
+  )
 
 export const moverEquipoSchema = z.object({
   sucursal_destino_id: z
@@ -386,3 +415,103 @@ export function readUrlId(
   }
   return { ok: true, parsed, numericId: String(Number(parsed.numericId)) }
 }
+
+// ---------------------------------------------------------------------
+// Auditorías de inventario
+// ---------------------------------------------------------------------
+
+/** Id numérico o compuesto (`emp-X-n`, o código de equipo con kind "equipo"). Ausente → undefined; null/"" → null. */
+function optionalRefId(kind: ParseIdKind, message: string) {
+  return z
+    .union([z.string(), z.number(), z.null()])
+    .optional()
+    .transform((value, ctx): ParsedId | null | undefined => {
+      if (value === undefined) return undefined
+      if (value === null || String(value).trim() === "") return null
+      const parsed = parseId(String(value), kind)
+      if (!/^\d+$/.test(parsed.numericId) || Number(parsed.numericId) < 1) {
+        issue(ctx, message)
+        return z.NEVER
+      }
+      return { empresaId: parsed.empresaId, numericId: String(Number(parsed.numericId)) }
+    })
+}
+
+const resultadoAuditoriaItemEnum = enumField(["Pendiente", "Encontrado", "No encontrado"], "resultado inválido")
+const campoAjustableEnum = enumField(
+  ["numero_serie", "marca_id", "modelo_id", "estado", "notas", "uso"],
+  "campo no ajustable"
+)
+const estadoEquipoEncontradoEnum = enumField(["Pendiente", "Dado de alta", "Descartado"], "estado inválido")
+
+export const auditoriaCreateSchema = z.object({
+  sucursal_id: colorCenterRef("sucursal_id inválido").transform((value) => {
+    if (typeof value === "number") return { empresaId: undefined as EmpresaId | undefined, numericId: String(value) }
+    const parsed = parseId(String(value).trim(), "sucursal")
+    return { empresaId: parsed.empresaId, numericId: String(Number(parsed.numericId)) }
+  }),
+  empresa_id: empresaIdField.optional(),
+  notas: optionalNullableText,
+})
+
+export const auditoriaPatchSchema = z
+  .object({
+    accion: enumField(["cerrar"], "accion inválida").optional(),
+    notas: optionalNullableText,
+  })
+  .refine((data) => data.accion !== undefined || data.notas !== undefined, "Enviar accion y/o notas")
+
+export const auditoriaItemPatchSchema = z
+  .object({
+    resultado: resultadoAuditoriaItemEnum.optional(),
+    datos_correctos: z.union([z.boolean(), z.null()]).optional(),
+    comentario: optionalNullableText,
+    incidencia_id: optionalRefId("recurso", "incidencia_id inválido"),
+  })
+  .refine(
+    (data) =>
+      data.resultado !== undefined ||
+      data.datos_correctos !== undefined ||
+      data.comentario !== undefined ||
+      data.incidencia_id !== undefined,
+    "Enviar resultado, datos_correctos, comentario y/o incidencia_id"
+  )
+
+export const auditoriaAjusteCreateSchema = z.object({
+  auditoria_item_id: optionalRefId("recurso", "auditoria_item_id inválido").refine(
+    (value): value is ParsedId => value != null,
+    "auditoria_item_id es requerido"
+  ),
+  campo: campoAjustableEnum,
+  valor_propuesto: z
+    .union([z.string(), z.number(), z.null()])
+    .transform((value) => (value == null ? null : String(value).trim() || null)),
+})
+
+export const auditoriaAjusteResolverSchema = z.object({
+  aprobar: z.boolean({ required_error: "aprobar es requerido", invalid_type_error: "aprobar debe ser booleano" }),
+  motivo_rechazo: optionalNullableText,
+})
+
+export const auditoriaEncontradoCreateSchema = z.object({
+  tipo_equipo_id: nullablePositiveInt("tipo_equipo_id inválido").optional().transform((value) => value ?? null),
+  marca: optionalNullableText.transform((value) => value ?? null),
+  modelo: optionalNullableText.transform((value) => value ?? null),
+  numero_serie: optionalNullableText.transform((value) => value ?? null),
+  descripcion: optionalNullableText.transform((value) => value ?? null),
+})
+
+export const auditoriaEncontradoPatchSchema = z
+  .object({
+    estado: estadoEquipoEncontradoEnum.optional(),
+    equipo_creado_id: optionalRefId("equipo", "equipo_creado_id inválido"),
+  })
+  .refine((data) => data.estado !== undefined || data.equipo_creado_id !== undefined, "Enviar estado y/o equipo_creado_id")
+
+export type AuditoriaCreateInput = z.infer<typeof auditoriaCreateSchema>
+export type AuditoriaPatchInput = z.infer<typeof auditoriaPatchSchema>
+export type AuditoriaItemPatchInput = z.infer<typeof auditoriaItemPatchSchema>
+export type AuditoriaAjusteCreateInput = z.infer<typeof auditoriaAjusteCreateSchema>
+export type AuditoriaAjusteResolverInput = z.infer<typeof auditoriaAjusteResolverSchema>
+export type AuditoriaEncontradoCreateInput = z.infer<typeof auditoriaEncontradoCreateSchema>
+export type AuditoriaEncontradoPatchInput = z.infer<typeof auditoriaEncontradoPatchSchema>

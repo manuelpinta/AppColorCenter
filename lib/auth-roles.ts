@@ -64,6 +64,21 @@ export async function userCanUpdateEquipos(): Promise<boolean> {
   return canWrite || canEditNormatividad
 }
 
+/** Rol Auth0 de auditoría (nombre exacto en Auth0: `Auditoria`). */
+export function roleIsAuditoria(roles: string[]): boolean {
+  return roles.includes("Auditoria") || roles.includes("auditoria")
+}
+
+export async function userCanAudit(): Promise<boolean> {
+  const roles = await getUserRoles()
+  return roleIsAuditoria(roles) || roles.includes("soporte") || roles.includes("soporte-central")
+}
+
+export async function userCanCreateIncidencias(): Promise<boolean> {
+  const [canWrite, canAudit] = await Promise.all([userCanWrite(), userCanAudit()])
+  return canWrite || canAudit
+}
+
 export async function userCanRead(): Promise<boolean> {
   const session = await auth0.getSession()
   return Boolean(session?.user)
@@ -81,6 +96,17 @@ export async function requireWrite(redirectTo: string = "/"): Promise<void> {
   const canWrite = roles.includes("soporte") || roles.includes("soporte-central")
 
   if (canWrite) return
+
+  if (!roles.length && !rolesClaimPresent) {
+    redirect("/sin-rol?reason=roles_claim_missing")
+  }
+
+  redirect(`/sin-rol?reason=insufficient_write&redirectTo=${encodeURIComponent(redirectTo)}`)
+}
+
+export async function requireAudit(redirectTo: string = "/"): Promise<void> {
+  const { roles, rolesClaimPresent } = await getRolesForAuthorization()
+  if (roleIsAuditoria(roles) || roles.includes("soporte") || roles.includes("soporte-central")) return
 
   if (!roles.length && !rolesClaimPresent) {
     redirect("/sin-rol?reason=roles_claim_missing")

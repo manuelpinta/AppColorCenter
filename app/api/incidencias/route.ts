@@ -3,12 +3,12 @@ import { getPool, isEmpresaAllowedForRequest } from "@/lib/db"
 import { crearIncidencia } from "@/lib/data"
 import { parseId } from "@/lib/data/ids"
 import { invalidateCachedList } from "@/lib/data/cache"
-import { userCanWrite } from "@/lib/auth-roles"
+import { userCanCreateIncidencias } from "@/lib/auth-roles"
 import { apiError } from "@/lib/api-error"
 import { incidenciaCreateSchema, readBody } from "@/lib/api-schemas"
 
 export async function POST(request: NextRequest) {
-  if (!(await userCanWrite())) {
+  if (!(await userCanCreateIncidencias())) {
     return NextResponse.json({ error: "No tienes permisos para crear incidencias" }, { status: 403 })
   }
 
@@ -34,6 +34,18 @@ export async function POST(request: NextRequest) {
     equipoNumericId = equipo.numericId
   }
 
+  let auditoriaNumericId: string | null = null
+  if (body.auditoria_id) {
+    const auditoria = parseId(body.auditoria_id, "recurso")
+    if (!/^\d+$/.test(auditoria.numericId) || Number(auditoria.numericId) < 1) {
+      return NextResponse.json({ error: "auditoria_id inválido" }, { status: 400 })
+    }
+    if (auditoria.empresaId && auditoria.empresaId !== empresaIdToUse) {
+      return NextResponse.json({ error: "La auditoría pertenece a otra empresa" }, { status: 400 })
+    }
+    auditoriaNumericId = String(Number(auditoria.numericId))
+  }
+
   if (!(await isEmpresaAllowedForRequest(empresaIdToUse))) {
     return NextResponse.json({ error: "No tienes acceso a esta empresa" }, { status: 403 })
   }
@@ -47,6 +59,7 @@ export async function POST(request: NextRequest) {
       severidad: body.severidad,
       estado: body.estado ?? "Reportada",
       notas: body.notas ?? null,
+      auditoria_id: auditoriaNumericId,
     })
     invalidateCachedList("incidenciasAllBases")
     const idForClient = `${empresaIdToUse}-${incidencia.id}`

@@ -1,0 +1,50 @@
+import { notFound } from "next/navigation"
+import {
+  findAuditoriaInAllBases,
+  getAuditoriaDetalle,
+  auditoriaDetalleWithEmpresa,
+  getSucursalesByEmpresaConCerradas,
+  getEquiposBySucursal,
+  buildEquipoCompositeId,
+} from "@/lib/data"
+import { userCanAudit, userCanWrite } from "@/lib/auth-roles"
+import { AuditoriaChecklist } from "@/components/auditoria-checklist"
+import type { EquipoWithEmpresa } from "@/lib/types"
+
+export default async function AuditoriaDetallePage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params
+  const found = await findAuditoriaInAllBases(id)
+  if (!found) notFound()
+
+  const detalle = await getAuditoriaDetalle(found.pool, found.auditoria.id)
+  if (!detalle) notFound()
+
+  const [auditoria, canAudit, canWrite, sucursales, equiposLocal] = await Promise.all([
+    auditoriaDetalleWithEmpresa(found.empresaId, detalle),
+    userCanAudit(),
+    userCanWrite(),
+    getSucursalesByEmpresaConCerradas(found.empresaId),
+    getEquiposBySucursal(found.pool, found.auditoria.sucursal_id),
+  ])
+
+  const colorCenters = sucursales.filter((s) => s.id === found.auditoria.sucursal_id)
+  const equipos: EquipoWithEmpresa[] = equiposLocal.map((eq) => ({
+    ...eq,
+    id: buildEquipoCompositeId(found.empresaId, eq),
+    empresa_id: found.empresaId,
+  }))
+
+  return (
+    <div className="pb-20 lg:pb-0">
+      <div className="px-4 py-4 lg:px-8 lg:py-6">
+        <AuditoriaChecklist
+          auditoria={auditoria}
+          canAudit={canAudit}
+          canWrite={canWrite}
+          colorCenters={colorCenters}
+          equipos={equipos}
+        />
+      </div>
+    </div>
+  )
+}

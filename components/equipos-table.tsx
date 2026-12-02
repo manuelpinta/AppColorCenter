@@ -180,6 +180,11 @@ export function EquiposTable({ equipos, colorCenters, canWrite, showLeasingInfo 
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2 mb-1">
                       <span className="text-base font-semibold text-foreground">{equipo.tipo_equipo}</span>
+                      {equipo.tipo_equipo === "Equipo de Computo" && equipo.uso_computadora === "Punto de Venta" && (
+                        <Badge variant="outline" className="text-xs font-normal">
+                          Punto de Venta
+                        </Badge>
+                      )}
                       {getEstadoBadge(equipo.estado)}
                     </div>
                     <p className="text-sm text-muted-foreground truncate">
@@ -261,7 +266,16 @@ export function EquiposTable({ equipos, colorCenters, canWrite, showLeasingInfo 
               const dias = vencDate ? Math.ceil((vencDate.getTime() - hoy.getTime()) / (1000 * 60 * 60 * 24)) : null
               return (
                 <tr key={equipo.id} className="border-b border-border hover:bg-muted/50">
-                  <td className="py-3 px-4 font-medium">{equipo.tipo_equipo}</td>
+                  <td className="py-3 px-4 font-medium">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span>{equipo.tipo_equipo}</span>
+                      {equipo.tipo_equipo === "Equipo de Computo" && equipo.uso_computadora === "Punto de Venta" && (
+                        <Badge variant="outline" className="text-xs font-normal">
+                          Punto de Venta
+                        </Badge>
+                      )}
+                    </div>
+                  </td>
                   <td className="py-3 px-4 text-muted-foreground">
                     {equipo.marca} {equipo.modelo && `- ${equipo.modelo}`}
                   </td>

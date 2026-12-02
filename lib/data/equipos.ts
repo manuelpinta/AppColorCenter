@@ -1,5 +1,6 @@
 import type { Pool } from "mysql2/promise"
-import type { Equipo } from "@/lib/types"
+import type { Equipo, UsoComputadora } from "@/lib/types"
+import { getComputadoraSchemaCapabilities } from "./computadora"
 import { ClientError } from "@/lib/client-error"
 import { getPool, getEmpresaIdsForDataLayer, getEmpresaIdsToSearch, EMPRESA_IDS, clearPool } from "@/lib/db"
 import type { EmpresaId } from "@/lib/db"
@@ -33,6 +34,7 @@ type EquipoRow = {
   foto_url: string | null
   documentos_url: string | null
   notas: string | null
+  uso_computadora: string | null
   created_at: unknown
   updated_at: unknown
 }
@@ -132,7 +134,17 @@ async function getEquipoSchemaCaps(pool: Pool): Promise<{ numeroContrato: boolea
   }
 }
 
-function mapEquipoRow(row: EquipoRow): Equipo {
+function mapEquipoUsoComputadora(
+  tipoEquipo: string,
+  usoRaw: string | null | undefined,
+  usoColumn: boolean
+): UsoComputadora | null {
+  if (tipoEquipo !== "Equipo de Computo") return null
+  if (usoColumn && usoRaw === "Punto de Venta") return "Punto de Venta"
+  return "Color Center"
+}
+
+function mapEquipoRow(row: EquipoRow, usoColumn: boolean): Equipo {
   return {
     id: String(row.id),
     color_center_id: String(row.sucursal_id),
@@ -152,20 +164,24 @@ function mapEquipoRow(row: EquipoRow): Equipo {
     foto_url: row.foto_url ?? null,
     documentos_url: row.documentos_url ?? null,
     notas: row.notas ?? null,
+    uso_computadora: mapEquipoUsoComputadora(row.tipo_equipo, row.uso_computadora, usoColumn),
     created_at: row.created_at != null ? String(row.created_at) : "",
     updated_at: row.updated_at != null ? String(row.updated_at) : "",
   }
 }
 
-async function buildEquipoSelect(pool: Pool): Promise<string> {
+async function buildEquipoSelect(pool: Pool): Promise<{ sql: string; usoColumn: boolean }> {
   const caps = await getEquipoSchemaCaps(pool)
+  const compCaps = await getComputadoraSchemaCapabilities(pool)
   const numeroContratoSql = caps.numeroContrato ? "e.numero_contrato" : "NULL"
-  return `
+  const usoSql = compCaps.usoColumn ? "ec.uso" : "NULL"
+  const sql = `
   SELECT e.id, e.sucursal_id, e.numero_serie, e.fecha_compra, e.fecha_vencimiento_arrendamiento,
          ${numeroContratoSql} AS numero_contrato, e.ultima_calibracion, e.proxima_revision, e.codigo_qr, e.foto_url, e.documentos_url, e.notas,
          e.created_at, e.updated_at,
          te.nombre AS tipo_equipo, m.nombre AS marca, mo.nombre AS modelo,
-         tp.nombre AS tipo_propiedad, a.nombre AS arrendador, ee.nombre AS estado
+         tp.nombre AS tipo_propiedad, a.nombre AS arrendador, ee.nombre AS estado,
+         ${usoSql} AS uso_computadora
   FROM equipos e
   JOIN cat_tipos_equipo te ON te.id = e.tipo_equipo_id
   LEFT JOIN marcas_equipo m ON m.id = e.marca_id
@@ -173,29 +189,31 @@ async function buildEquipoSelect(pool: Pool): Promise<string> {
   JOIN cat_tipos_propiedad tp ON tp.id = e.tipo_propiedad_id
   LEFT JOIN arrendadores a ON a.id = e.arrendador_id
   JOIN cat_estados_equipo ee ON ee.id = e.estado_id
+  LEFT JOIN equipo_computadora ec ON ec.equipo_id = e.id
 `
+  return { sql, usoColumn: compCaps.usoColumn }
 }
 
 export async function getEquiposBySucursal(pool: Pool, sucursalId: string): Promise<Equipo[]> {
-  const EQUIPO_SELECT = await buildEquipoSelect(pool)
+  const { sql: EQUIPO_SELECT, usoColumn } = await buildEquipoSelect(pool)
   const [rows] = await pool.query<EquipoRow[]>(`${EQUIPO_SELECT} WHERE e.sucursal_id = ? ORDER BY e.id`, [sucursalId])
   const arr = Array.isArray(rows) ? rows : []
-  return arr.map(mapEquipoRow)
+  return arr.map((row) => mapEquipoRow(row, usoColumn))
 }
 
 export async function getEquipos(pool: Pool): Promise<Equipo[]> {
-  const EQUIPO_SELECT = await buildEquipoSelect(pool)
+  const { sql: EQUIPO_SELECT, usoColumn } = await buildEquipoSelect(pool)
   const [rows] = await pool.query<EquipoRow[]>(`${EQUIPO_SELECT} ORDER BY e.id`)
   const arr = Array.isArray(rows) ? rows : []
-  return arr.map(mapEquipoRow)
+  return arr.map((row) => mapEquipoRow(row, usoColumn))
 }
 
 export async function getEquipoById(pool: Pool, equipoId: string): Promise<Equipo | null> {
-  const EQUIPO_SELECT = await buildEquipoSelect(pool)
+  const { sql: EQUIPO_SELECT, usoColumn } = await buildEquipoSelect(pool)
   const [rows] = await pool.query<EquipoRow[]>(`${EQUIPO_SELECT} WHERE e.id = ?`, [equipoId])
   const arr = Array.isArray(rows) ? rows : []
   const row = arr[0]
-  return row ? mapEquipoRow(row) : null
+  return row ? mapEquipoRow(row, usoColumn) : null
 }
 
 /** Re-export para uso en servidor. */

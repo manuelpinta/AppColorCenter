@@ -9,8 +9,11 @@ import {
 } from "@/lib/data"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
+import { userCanWrite } from "@/lib/auth-roles"
+import { IncidenciaEstadoEditor } from "@/components/incidencia-estado-editor"
 import {
   ArrowLeft,
+  ClipboardCheck,
   User,
   Building2,
   Wrench,
@@ -24,7 +27,8 @@ export default async function DetalleIncidenciaPage({ params }: { params: Promis
   if (!found) notFound()
   const { incidencia, pool, empresaId } = found
 
-  const [sucursales, equipo, mantenimientosRaw] = await Promise.all([
+  const [canWrite, sucursales, equipo, mantenimientosRaw] = await Promise.all([
+    userCanWrite(),
     getSucursalesByEmpresa(empresaId),
     incidencia.equipo_id ? getEquipoById(pool, incidencia.equipo_id) : Promise.resolve(null),
     getMantenimientosByIncidenciaId(pool, incidencia.id),
@@ -120,6 +124,15 @@ export default async function DetalleIncidenciaPage({ params }: { params: Promis
                 )}
               </CardContent>
             </Card>
+
+            {canWrite && (
+              <IncidenciaEstadoEditor
+                incidenciaId={`${empresaId}-${incidencia.id}`}
+                estado={incidencia.estado}
+                severidad={incidencia.severidad}
+                notas={incidencia.notas}
+              />
+            )}
           </div>
 
           <div className="space-y-6">
@@ -145,6 +158,20 @@ export default async function DetalleIncidenciaPage({ params }: { params: Promis
                     )}
                   </div>
                 </div>
+                {incidencia.auditoria_id && (
+                  <div className="flex items-start gap-3">
+                    <ClipboardCheck className="h-5 w-5 text-primary/60 mt-0.5" />
+                    <div>
+                      <p className="text-sm text-muted-foreground">Origen</p>
+                      <Link
+                        href={`/auditorias/${empresaId}-${incidencia.auditoria_id}`}
+                        className="font-medium text-primary hover:underline"
+                      >
+                        Auditoría
+                      </Link>
+                    </div>
+                  </div>
+                )}
                 {equipo && equipoIdForLink && (
                   <div className="flex items-start gap-3">
                     <Wrench className="h-5 w-5 text-primary/60 mt-0.5" />

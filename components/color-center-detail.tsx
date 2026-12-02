@@ -11,7 +11,11 @@ import {
   AlertTriangle,
   Wrench,
   ChevronLeft,
+  ClipboardCheck,
+  ExternalLink,
 } from "lucide-react"
+import { AuditoriaEstadoBadge } from "@/components/auditoria-badges"
+import type { EstadoAuditoria } from "@/lib/types"
 import Link from "next/link"
 import { EquiposList } from "@/components/equipos-list"
 import { SucursalCerradaBadge } from "@/components/sucursal-cerrada-badge"
@@ -27,6 +31,15 @@ interface ColorCenterDetailProps {
   sucursalIdForLinks: string
   canWrite: boolean
   showLeasingInfo?: boolean
+  ultimaAuditoria?: {
+    compositeId: string
+    estado: EstadoAuditoria
+    fecha_inicio: string
+    fecha_cierre: string | null
+    revisados: number
+    total_items: number
+    auditor_nombre: string | null
+  } | null
 }
 
 export function ColorCenterDetail({
@@ -37,6 +50,7 @@ export function ColorCenterDetail({
   sucursalIdForLinks,
   canWrite,
   showLeasingInfo = false,
+  ultimaAuditoria = null,
 }: ColorCenterDetailProps) {
 
   const getEstadoBadgeColor = (estado: string) => {
@@ -168,6 +182,75 @@ export function ColorCenterDetail({
               </div>
               <p className="text-foreground pl-6">{colorCenter.notas}</p>
             </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card className="mb-6">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <ClipboardCheck className="h-5 w-5" />
+            {ultimaAuditoria ? "Última auditoría" : "Auditoría"}
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {ultimaAuditoria ? (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                <AuditoriaEstadoBadge estado={ultimaAuditoria.estado} />
+                <span className="text-sm text-muted-foreground">
+                  Inicio:{" "}
+                  <span className="text-foreground font-medium">
+                    {new Date(ultimaAuditoria.fecha_inicio).toLocaleDateString("es-ES", {
+                      year: "numeric",
+                      month: "long",
+                      day: "numeric",
+                    })}
+                  </span>
+                  {ultimaAuditoria.fecha_cierre && (
+                    <>
+                      {" "}
+                      · Cierre:{" "}
+                      <span className="text-foreground font-medium">
+                        {new Date(ultimaAuditoria.fecha_cierre).toLocaleDateString("es-ES", {
+                          year: "numeric",
+                          month: "short",
+                          day: "numeric",
+                        })}
+                      </span>
+                    </>
+                  )}
+                </span>
+              </div>
+              <p className="text-sm">
+                Avance:{" "}
+                <span className="font-medium">
+                  {ultimaAuditoria.revisados} / {ultimaAuditoria.total_items}
+                </span>{" "}
+                equipos revisados
+                {ultimaAuditoria.auditor_nombre && (
+                  <span className="text-muted-foreground"> · Auditor: {ultimaAuditoria.auditor_nombre}</span>
+                )}
+              </p>
+              <Link href={`/auditorias/${ultimaAuditoria.compositeId}`}>
+                <Button variant="outline" size="sm" className="min-h-[40px] touch-manipulation">
+                  Ver auditoría
+                  <ExternalLink className="h-3.5 w-3.5 ml-1.5" />
+                </Button>
+              </Link>
+            </>
+          ) : (
+            <>
+              <p className="text-sm text-muted-foreground">
+                Esta sucursal aún no tiene auditorías de inventario. El checklist se crea en el módulo Auditorías.
+              </p>
+              <Link href="/auditorias">
+                <Button variant="outline" size="sm" className="min-h-[40px] touch-manipulation">
+                  Ir a Auditorías
+                  <ExternalLink className="h-3.5 w-3.5 ml-1.5" />
+                </Button>
+              </Link>
+            </>
           )}
         </CardContent>
       </Card>

@@ -85,6 +85,8 @@ export {
   getIncidenciasBySucursalId,
   getIncidenciaById,
   crearIncidencia,
+  actualizarIncidencia,
+  getIncidenciasByAuditoriaId,
   getIncidenciasAllBases,
   findIncidenciaInAllBases,
 } from "./incidencias"
@@ -115,3 +117,42 @@ export {
   getNombreUsuarioById,
   getOrCreateUsuarioFromAuth0,
 } from "./usuarios"
+
+// Auditorías de inventario
+export {
+  getAuditorias,
+  getAuditoriaById,
+  getAuditoriasBySucursalId,
+  getAuditoriaDetalle,
+  getAuditoriaItemById,
+  getAjusteById,
+  getEquipoEncontradoById,
+  getUltimaAuditoriaByEquipoId,
+  getAuditoriaEnCursoByEquipoId,
+  getAuditoriasAllBases,
+  findAuditoriaInAllBases,
+  getAjustesPendientesAllBases,
+  getEncontradosPendientesAllBases,
+  crearAuditoria,
+  marcarItem,
+  linkIncidenciaToItem,
+  proponerAjuste,
+  resolverAjuste,
+  registrarEquipoEncontrado,
+  actualizarEquipoEncontrado,
+  cerrarAuditoria,
+  actualizarNotasAuditoria,
+  auditoriaWithEmpresa,
+  auditoriaItemWithEmpresa,
+  auditoriaAjusteWithEmpresa,
+  auditoriaEncontradoWithEmpresa,
+  auditoriaDetalleWithEmpresa,
+} from "./auditorias"
+export type { UltimaAuditoriaEquipo, AuditoriaEnCursoEquipo } from "./auditorias"
+export type {
+  AuditoriaWithEmpresa,
+  AuditoriaItemWithEmpresa,
+  AuditoriaAjusteWithEmpresa,
+  AuditoriaEquipoEncontradoWithEmpresa,
+  AuditoriaDetalleWithEmpresa,
+} from "@/lib/types"

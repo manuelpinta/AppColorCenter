@@ -139,6 +139,7 @@ export function EquipoForm({
     notas: equipo?.notas || "",
     // Especificaciones de computadora (solo cuando tipo = Equipo de Computo)
     computadora: {
+      uso: (computadoraInicial?.uso ?? "Color Center") as "Color Center" | "Punto de Venta",
       procesador: computadoraInicial?.procesador ?? "",
       ram_gb: computadoraInicial?.ram_gb ?? "",
       almacenamiento_gb: computadoraInicial?.almacenamiento_gb ?? "",
@@ -346,7 +347,7 @@ export function EquipoForm({
               tipo_equipo_id: Number(catalogTipos.find((t) => t.nombre === formData.tipo_equipo)?.id),
               ...(formData.marca_id ? { marca_id: Number(formData.marca_id) } : {}),
               ...(formData.modelo_id ? { modelo_id: Number(formData.modelo_id) } : {}),
-              numero_serie: isComputo ? null : formData.numero_serie || null,
+              numero_serie: formData.numero_serie || null,
               fecha_compra: isComputo ? null : formData.fecha_compra || null,
               ...(showLeasing ? leasingPayload : {}),
               estado: formData.estado,
@@ -356,6 +357,7 @@ export function EquipoForm({
             }
         if (!isRestrictedEdit && formData.tipo_equipo === "Equipo de Computo") {
           body.computadora = {
+            uso: formData.computadora.uso,
             procesador: formData.computadora.procesador || null,
             ram_gb: formData.computadora.ram_gb === "" ? null : formData.computadora.ram_gb,
             almacenamiento_gb: formData.computadora.almacenamiento_gb === "" ? null : formData.computadora.almacenamiento_gb,
@@ -387,7 +389,7 @@ export function EquipoForm({
         tipo_equipo_id: Number(catalogTipos.find((t) => t.nombre === formData.tipo_equipo)?.id),
         marca_id: Number(formData.marca_id),
         modelo_id: Number(formData.modelo_id),
-        numero_serie: isComputo ? null : formData.numero_serie || null,
+        numero_serie: formData.numero_serie || null,
         fecha_compra: isComputo ? null : formData.fecha_compra || null,
         ...(showLeasing
           ? leasingPayload
@@ -400,6 +402,7 @@ export function EquipoForm({
       if (empresaId) createBody.empresa_id = empresaId
       if (isComputo) {
         createBody.computadora = {
+          uso: formData.computadora.uso,
           procesador: formData.computadora.procesador || null,
           ram_gb: formData.computadora.ram_gb === "" ? null : formData.computadora.ram_gb,
           almacenamiento_gb: formData.computadora.almacenamiento_gb === "" ? null : formData.computadora.almacenamiento_gb,
@@ -627,19 +630,19 @@ export function EquipoForm({
               )}
             </div>
           </div>
-          {/* Serie, Fecha compra, Propiedad: no se usan para Equipo de Computo */}
+          <div className="space-y-2">
+            <Label htmlFor="numero_serie">Número de Serie</Label>
+            <Input
+              id="numero_serie"
+              value={formData.numero_serie}
+              onChange={(e) => setFormData({ ...formData, numero_serie: e.target.value })}
+              placeholder="Ej: TM-001-2024"
+              disabled={isRestrictedEdit}
+            />
+          </div>
+          {/* Fecha compra, Propiedad: no se usan para Equipo de Computo */}
           {formData.tipo_equipo !== "Equipo de Computo" && (
             <>
-              <div className="space-y-2">
-                <Label htmlFor="numero_serie">Número de Serie</Label>
-                <Input
-                  id="numero_serie"
-                  value={formData.numero_serie}
-                  onChange={(e) => setFormData({ ...formData, numero_serie: e.target.value })}
-                  placeholder="Ej: TM-001-2024"
-                  disabled={isRestrictedEdit}
-                />
-              </div>
               <div className="space-y-2">
                 <Label htmlFor="fecha_compra">Fecha de Compra</Label>
                 <Input
@@ -721,7 +724,9 @@ export function EquipoForm({
             <Label htmlFor="estado">Estado <span className="text-destructive">*</span></Label>
             <Select
               value={formData.estado}
-              onValueChange={(value) => setFormData({ ...formData, estado: value })}
+              onValueChange={(value) =>
+                setFormData({ ...formData, estado: value as Equipo["estado"] })
+              }
               disabled={isRestrictedEdit}
             >
               <SelectTrigger id="estado">
@@ -747,6 +752,27 @@ export function EquipoForm({
                 Requisitos de referencia: Intel Core i5 o superior (≥ 3.0 GHz), 16 GB RAM, ≥ 450 GB o SSD, Windows 11 Pro 23H2 o posterior, 64 bits.
               </p>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="uso_computadora">Uso</Label>
+                  <Select
+                    value={formData.computadora.uso}
+                    onValueChange={(v: "Color Center" | "Punto de Venta") =>
+                      setFormData({
+                        ...formData,
+                        computadora: { ...formData.computadora, uso: v },
+                      })
+                    }
+                    disabled={isRestrictedEdit}
+                  >
+                    <SelectTrigger id="uso_computadora">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Color Center">Color Center</SelectItem>
+                      <SelectItem value="Punto de Venta">Punto de Venta</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
                 <div className="space-y-2">
                   <Label htmlFor="procesador">Procesador</Label>
                   <Input

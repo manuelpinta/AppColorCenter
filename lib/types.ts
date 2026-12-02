@@ -30,6 +30,8 @@ export type TipoEquipo = "Tintometrico" | "Mezcladora" | "Regulador" | "Equipo d
 
 export type TipoPropiedadEquipo = "Propio" | "Arrendado"
 
+export type UsoComputadora = "Color Center" | "Punto de Venta"
+
 export interface Equipo {
   id: string
   color_center_id: string
@@ -52,6 +54,8 @@ export interface Equipo {
   foto_url: string | null
   documentos_url: string | null
   notas: string | null
+  /** Uso de la computadora (solo tipo Equipo de Computo); null en otros tipos. */
+  uso_computadora?: UsoComputadora | null
   created_at: string
   updated_at: string
 }
@@ -59,6 +63,7 @@ export interface Equipo {
 /** Especificaciones de equipo tipo Equipo de Computo (solo para ese tipo). */
 export interface EquipoComputadora {
   equipo_id: string
+  uso: UsoComputadora
   procesador: string | null
   ram_gb: number | null
   almacenamiento_gb: number | null
@@ -132,6 +137,8 @@ export interface Incidencia {
   severidad: SeveridadIncidencia | null
   estado: EstadoIncidencia
   notas: string | null
+  /** Auditoría de origen (null/undefined si se reportó manualmente o la columna aún no existe). */
+  auditoria_id?: string | null
   created_at: string
 }
 
@@ -167,3 +174,139 @@ export type MantenimientoWithEmpresa = Mantenimiento & { id: string; empresa_id:
 
 /** Incidencia con empresa_id e id compuesto para listados multi-DB. */
 export type IncidenciaWithEmpresa = Incidencia & { id: string; empresa_id: string }
+
+// =====================================================================
+// Auditoría de inventario
+// =====================================================================
+
+export type EstadoAuditoria = "En curso" | "Cerrada"
+
+export type ResultadoAuditoriaItem = "Pendiente" | "Encontrado" | "No encontrado"
+
+export type EstadoAjuste = "Pendiente" | "Aprobado" | "Rechazado"
+
+export type EstadoEquipoEncontrado = "Pendiente" | "Dado de alta" | "Descartado"
+
+/** Campos del equipo que el auditor puede proponer corregir (soporte aprueba antes de aplicar). */
+export const CAMPOS_AJUSTABLES = ["numero_serie", "marca_id", "modelo_id", "estado", "notas", "uso"] as const
+
+export type CampoAjustable = (typeof CAMPOS_AJUSTABLES)[number]
+
+/** Datos del equipo para mostrar en renglones de auditoría y ajustes. */
+export interface AuditoriaEquipoResumen {
+  /** Sucursal actual del equipo (puede diferir de la auditada si se movió). */
+  sucursal_id: string | null
+  tipo_equipo: TipoEquipo | null
+  marca: string | null
+  modelo: string | null
+  numero_serie: string | null
+  estado: Equipo["estado"] | null
+  uso_computadora: UsoComputadora | null
+}
+
+export interface Auditoria {
+  id: string
+  sucursal_id: string
+  sucursal_nombre?: string | null
+  auditor_id: string | null
+  auditor_nombre: string | null
+  /** AAAA-MM-DD */
+  fecha_inicio: string
+  /** AAAA-MM-DD */
+  fecha_cierre: string | null
+  estado: EstadoAuditoria
+  notas: string | null
+  created_at: string
+  updated_at: string
+  total_items: number
+  /** Renglones con resultado distinto de Pendiente. */
+  revisados: number
+  encontrados: number
+  no_encontrados: number
+  ajustes_pendientes: number
+  /** Equipos encontrados no registrados en estado Pendiente. */
+  encontrados_pendientes: number
+}
+
+export interface AuditoriaItem {
+  id: string
+  auditoria_id: string
+  equipo_id: string
+  equipo: AuditoriaEquipoResumen | null
+  resultado: ResultadoAuditoriaItem
+  datos_correctos: boolean | null
+  comentario: string | null
+  incidencia_id: string | null
+  revisado_por_id: string | null
+  revisado_por_nombre: string | null
+  revisado_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface AuditoriaAjuste {
+  id: string
+  auditoria_id: string
+  auditoria_item_id: string
+  equipo_id: string
+  equipo: AuditoriaEquipoResumen | null
+  /** Sucursal auditada. */
+  sucursal_id: string
+  sucursal_nombre?: string | null
+  campo: CampoAjustable
+  /** Valor crudo (id para marca_id/modelo_id). */
+  valor_anterior: string | null
+  valor_propuesto: string | null
+  /** Texto legible (nombre de marca/modelo; igual al crudo en los demás campos). */
+  valor_anterior_texto: string | null
+  valor_propuesto_texto: string | null
+  estado: EstadoAjuste
+  propuesto_por_id: string | null
+  propuesto_por_nombre: string | null
+  revisado_por_id: string | null
+  revisado_por_nombre: string | null
+  revisado_at: string | null
+  motivo_rechazo: string | null
+  created_at: string
+}
+
+export interface AuditoriaEquipoEncontrado {
+  id: string
+  auditoria_id: string
+  /** Sucursal auditada. */
+  sucursal_id: string
+  sucursal_nombre?: string | null
+  tipo_equipo_id: string | null
+  tipo_equipo: TipoEquipo | null
+  marca: string | null
+  modelo: string | null
+  numero_serie: string | null
+  descripcion: string | null
+  estado: EstadoEquipoEncontrado
+  equipo_creado_id: string | null
+  registrado_por_id: string | null
+  registrado_por_nombre: string | null
+  created_at: string
+  updated_at: string
+}
+
+/** `equipos_encontrados` (no registrados) no se llama `encontrados` para no chocar con el conteo de Auditoria. */
+export type AuditoriaDetalle = Auditoria & {
+  items: AuditoriaItem[]
+  ajustes: AuditoriaAjuste[]
+  equipos_encontrados: AuditoriaEquipoEncontrado[]
+}
+
+/**
+ * Variantes multi-DB: `id`, `auditoria_id`, `auditoria_item_id` e `incidencia_id` como `emp-X-n`;
+ * `equipo_id` y `equipo_creado_id` como id compuesto de equipo (`CODIGO-sucursal-id`, igual que EquipoWithEmpresa.id).
+ */
+export type AuditoriaWithEmpresa = Auditoria & { id: string; empresa_id: string }
+export type AuditoriaItemWithEmpresa = AuditoriaItem & { id: string; empresa_id: string }
+export type AuditoriaAjusteWithEmpresa = AuditoriaAjuste & { id: string; empresa_id: string }
+export type AuditoriaEquipoEncontradoWithEmpresa = AuditoriaEquipoEncontrado & { id: string; empresa_id: string }
+export type AuditoriaDetalleWithEmpresa = AuditoriaWithEmpresa & {
+  items: AuditoriaItemWithEmpresa[]
+  ajustes: AuditoriaAjusteWithEmpresa[]
+  equipos_encontrados: AuditoriaEquipoEncontradoWithEmpresa[]
+}
