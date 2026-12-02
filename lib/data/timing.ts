@@ -41,12 +41,13 @@ export async function withTimeout<T>(
   fallback: T,
   onTimeout?: () => void
 ): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
   try {
     return await Promise.race([
       fn(),
-      new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error(`Timeout ${label}`)), ms)
-      ),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`Timeout ${label}`)), ms)
+      }),
     ])
   } catch (err) {
     if (err instanceof Error && err.message.includes("Timeout")) {
@@ -55,6 +56,8 @@ export async function withTimeout<T>(
       return fallback
     }
     throw err
+  } finally {
+    clearTimeout(timer)
   }
 }
 

@@ -2,8 +2,9 @@ import type { Pool } from "mysql2/promise"
 import type { MovimientoEquipo } from "@/lib/types"
 import { ClientError } from "@/lib/client-error"
 import { getEquipoById } from "./equipos"
-import { actualizarEquipo } from "./equipos"
-import { getOrCreateUsuarioByNombre, getNombreUsuarioById } from "./usuarios"
+import { getOrCreateUsuarioByNombre } from "./usuarios"
+import { invalidateCachedList } from "./cache"
+import { withTransaction } from "./transaction"
 
 type MovimientoRow = {
   id: number
@@ -13,12 +14,20 @@ type MovimientoRow = {
   fecha_movimiento: string
   motivo: string | null
   registrado_por_id: number | null
+  registrado_por: string | null
   created_at: unknown
 }
 
-async function resolveMovimientoRow(pool: Pool, row: MovimientoRow): Promise<MovimientoEquipo> {
-  const registradoPor =
-    row.registrado_por_id != null ? await getNombreUsuarioById(pool, row.registrado_por_id) : null
+/** El nombre de quien registró sale en la misma consulta (nombre y, si está vacío, email). */
+const MOVIMIENTO_SELECT = `
+  SELECT mv.id, mv.equipo_id, mv.sucursal_origen_id, mv.sucursal_destino_id, mv.fecha_movimiento, mv.motivo,
+         mv.registrado_por_id, COALESCE(NULLIF(TRIM(u.nombre), ''), NULLIF(TRIM(u.email), '')) AS registrado_por,
+         mv.created_at
+  FROM movimientos_equipo mv
+  LEFT JOIN usuarios u ON u.id = mv.registrado_por_id
+`
+
+function mapMovimientoRow(row: MovimientoRow): MovimientoEquipo {
   return {
     id: String(row.id),
     equipo_id: String(row.equipo_id),
@@ -26,7 +35,7 @@ async function resolveMovimientoRow(pool: Pool, row: MovimientoRow): Promise<Mov
     sucursal_destino_id: String(row.sucursal_destino_id),
     fecha_movimiento: row.fecha_movimiento != null ? (typeof row.fecha_movimiento === "string" ? row.fecha_movimiento : String(row.fecha_movimiento)) : "",
     motivo: row.motivo ?? null,
-    registrado_por: registradoPor ?? null,
+    registrado_por: row.registrado_por ?? null,
     created_at: row.created_at != null ? String(row.created_at) : "",
   }
 }
@@ -36,12 +45,11 @@ export async function getMovimientosByEquipoId(
   equipoId: string
 ): Promise<MovimientoEquipo[]> {
   const [rows] = await pool.query<MovimientoRow[]>(
-    `SELECT id, equipo_id, sucursal_origen_id, sucursal_destino_id, fecha_movimiento, motivo, registrado_por_id, created_at
-     FROM movimientos_equipo WHERE equipo_id = ? ORDER BY fecha_movimiento DESC, id DESC`,
+    `${MOVIMIENTO_SELECT} WHERE mv.equipo_id = ? ORDER BY mv.fecha_movimiento DESC, mv.id DESC`,
     [equipoId]
   )
   const arr = Array.isArray(rows) ? rows : []
-  return Promise.all(arr.map((r) => resolveMovimientoRow(pool, r)))
+  return arr.map(mapMovimientoRow)
 }
 
 /**
@@ -65,20 +73,24 @@ export async function registrarMovimientoEquipo(
     registradoPorId = await getOrCreateUsuarioByNombre(pool, registradoPor.trim())
   }
 
-  await pool.query(
-    `INSERT INTO movimientos_equipo (equipo_id, sucursal_origen_id, sucursal_destino_id, fecha_movimiento, motivo, registrado_por_id)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-    [equipoId, sucursalOrigenId, sucursalDestinoId, fecha, motivo ?? null, registradoPorId]
-  )
-  await actualizarEquipo(pool, equipoId, { color_center_id: sucursalDestinoId })
+  // Los dos cambios juntos: si uno falla, el historial y la sucursal del equipo no quedan distintos.
+  const movimientoId = await withTransaction(pool, async (conn) => {
+    const [result] = await conn.query(
+      `INSERT INTO movimientos_equipo (equipo_id, sucursal_origen_id, sucursal_destino_id, fecha_movimiento, motivo, registrado_por_id)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [equipoId, sucursalOrigenId, sucursalDestinoId, fecha, motivo ?? null, registradoPorId]
+    )
+    await conn.query("UPDATE equipos SET sucursal_id = ? WHERE id = ?", [sucursalDestinoId, equipoId])
+    return (result as { insertId: number }).insertId
+  })
+  invalidateCachedList("equiposAllBases")
 
   const [rows] = await pool.query<MovimientoRow[]>(
-    `SELECT id, equipo_id, sucursal_origen_id, sucursal_destino_id, fecha_movimiento, motivo, registrado_por_id, created_at
-     FROM movimientos_equipo WHERE equipo_id = ? ORDER BY id DESC LIMIT 1`,
-    [equipoId]
+    `${MOVIMIENTO_SELECT} WHERE mv.id = ?`,
+    [movimientoId]
   )
   const arr = Array.isArray(rows) ? rows : []
   const row = arr[0]
   if (!row) throw new Error("No se pudo leer el movimiento registrado")
-  return resolveMovimientoRow(pool, row)
+  return mapMovimientoRow(row)
 }

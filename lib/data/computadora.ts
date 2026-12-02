@@ -1,5 +1,6 @@
 import type { Pool } from "mysql2/promise"
 import type { EquipoComputadora, UsoComputadora } from "@/lib/types"
+import { hasColumn } from "./schema-columns"
 
 type ComputadoraRow = {
   equipo_id: number
@@ -17,25 +18,8 @@ type ComputadoraRow = {
 
 const DEFAULT_USO: UsoComputadora = "Color Center"
 
-const schemaCapabilitiesCache = new WeakMap<Pool, { usoColumn: boolean }>()
-
 export async function getComputadoraSchemaCapabilities(pool: Pool): Promise<{ usoColumn: boolean }> {
-  const cached = schemaCapabilitiesCache.get(pool)
-  if (cached) return cached
-
-  try {
-    const [rows] = await pool.query<{ cnt: number }[]>(
-      "SELECT COUNT(*) AS cnt FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'equipo_computadora' AND COLUMN_NAME = 'uso'"
-    )
-    const arr = Array.isArray(rows) ? rows : []
-    const caps = { usoColumn: Number(arr[0]?.cnt ?? 0) > 0 }
-    schemaCapabilitiesCache.set(pool, caps)
-    return caps
-  } catch {
-    const fallback = { usoColumn: false }
-    schemaCapabilitiesCache.set(pool, fallback)
-    return fallback
-  }
+  return { usoColumn: await hasColumn(pool, "equipo_computadora.uso") }
 }
 
 function parseUso(value: string | null | undefined): UsoComputadora {

@@ -278,34 +278,18 @@ async function getColorCentersAllBasesUncached(
   return { data: flat, shouldCache: !hadTimeout }
 }
 
-/** Orden estable para evitar hydration mismatch (mismo locale que servidor). */
-function sortColorCentersStable(list: ColorCenter[]): void {
-  const locale = "en"
-  list.sort((a, b) => {
-    const byEmpresa = a.empresa_id.localeCompare(b.empresa_id, locale)
-    if (byEmpresa !== 0) return byEmpresa
-    return (a.nombre_sucursal ?? "").localeCompare(b.nombre_sucursal ?? "", locale)
-  })
-}
-
 /** Sucursales de todas las bases (cada una con empresa_id). Cache corto solo cuando todas las empresas respondieron. */
 export async function getColorCentersAllBases(): Promise<ColorCenter[]> {
   const ids = await getEmpresaIdsForDataLayer()
-  const data = await getCachedIf(cacheKeyForEmpresas("colorCentersAllBases", ids), () =>
-    getColorCentersAllBasesUncached(ids)
-  )
-  sortColorCentersStable(data)
-  return data
+  return getCachedIf(cacheKeyForEmpresas("colorCentersAllBases", ids), () => getColorCentersAllBasesUncached(ids))
 }
 
 /** Como getColorCentersAllBases, más las sucursales cerradas que aún tienen equipos o incidencias. */
 export async function getColorCentersConCerradasAllBases(): Promise<ColorCenter[]> {
   const ids = await getEmpresaIdsForDataLayer()
-  const data = await getCachedIf(cacheKeyForEmpresas("colorCentersConCerradasAllBases", ids), () =>
+  return getCachedIf(cacheKeyForEmpresas("colorCentersConCerradasAllBases", ids), () =>
     getColorCentersAllBasesUncached(ids, getSucursalesByEmpresaConCerradas)
   )
-  sortColorCentersStable(data)
-  return data
 }
 
 /**

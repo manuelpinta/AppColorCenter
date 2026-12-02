@@ -1,4 +1,4 @@
-import type { Pool, PoolConnection, RowDataPacket } from "mysql2/promise"
+import type { Pool, RowDataPacket } from "mysql2/promise"
 import { ClientError } from "@/lib/client-error"
 import {
   CAMPOS_AJUSTABLES,
@@ -30,6 +30,7 @@ import { actualizarComputadora, getComputadoraSchemaCapabilities } from "./compu
 import { getSucursalesByEmpresa, getSucursalesByEmpresaConCerradas } from "./sucursales"
 import { timed, withTimeout, getEmpresaQueryTimeoutMs } from "./timing"
 import { getCachedIf, cacheKeyForEmpresas, invalidateCachedList } from "./cache"
+import { withTransaction } from "./transaction"
 
 const AUDITORIAS_CACHE_KEY = "auditoriasAllBases"
 
@@ -823,21 +824,6 @@ export async function getEncontradosPendientesAllBases(): Promise<AuditoriaEquip
 // ---------------------------------------------------------------------
 // Escrituras
 // ---------------------------------------------------------------------
-
-async function withTransaction<T>(pool: Pool, fn: (conn: PoolConnection) => Promise<T>): Promise<T> {
-  const conn = await pool.getConnection()
-  try {
-    await conn.beginTransaction()
-    const result = await fn(conn)
-    await conn.commit()
-    return result
-  } catch (err) {
-    await conn.rollback().catch(() => {})
-    throw err
-  } finally {
-    conn.release()
-  }
-}
 
 /** Crea la auditoría y precarga un renglón Pendiente por cada equipo actual de la sucursal. */
 export async function crearAuditoria(

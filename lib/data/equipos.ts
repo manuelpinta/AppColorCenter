@@ -1,5 +1,6 @@
 import type { Pool } from "mysql2/promise"
-import type { Equipo, UsoComputadora } from "@/lib/types"
+import type { Equipo, EquipoWithEmpresa, UsoComputadora } from "@/lib/types"
+import { hasColumn } from "./schema-columns"
 import { getComputadoraSchemaCapabilities } from "./computadora"
 import { ClientError } from "@/lib/client-error"
 import { getPool, getEmpresaIdsForDataLayer, getEmpresaIdsToSearch, EMPRESA_IDS, clearPool } from "@/lib/db"
@@ -114,24 +115,8 @@ async function ensureMarcaTipo(pool: Pool, marcaId: number, tipoEquipoId: number
   }
 }
 
-const equipoSchemaCache = new WeakMap<Pool, { numeroContrato: boolean }>()
-
 async function getEquipoSchemaCaps(pool: Pool): Promise<{ numeroContrato: boolean }> {
-  const cached = equipoSchemaCache.get(pool)
-  if (cached) return cached
-  try {
-    const [rows] = await pool.query<{ cnt: number }[]>(
-      "SELECT COUNT(*) AS cnt FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'equipos' AND COLUMN_NAME = 'numero_contrato'"
-    )
-    const arr = Array.isArray(rows) ? rows : []
-    const caps = { numeroContrato: Number(arr[0]?.cnt ?? 0) > 0 }
-    equipoSchemaCache.set(pool, caps)
-    return caps
-  } catch {
-    const fallback = { numeroContrato: false }
-    equipoSchemaCache.set(pool, fallback)
-    return fallback
-  }
+  return { numeroContrato: await hasColumn(pool, "equipos.numero_contrato") }
 }
 
 function mapEquipoUsoComputadora(

@@ -4,6 +4,7 @@ import type { Incidencia, EstadoIncidencia, SeveridadIncidencia, IncidenciaWithE
 import type { EmpresaId } from "@/lib/db"
 import { getPool, getEmpresaIdsForDataLayer, getEmpresaIdsToSearch } from "@/lib/db"
 import { parseId } from "./ids"
+import { hasColumn } from "./schema-columns"
 import { getDefaultUsuarioId } from "./usuarios"
 import { timed, withTimeout, getEmpresaQueryTimeoutMs } from "./timing"
 import { getCachedIf, cacheKeyForEmpresas } from "./cache"
@@ -41,26 +42,9 @@ function mapIncidenciaRow(row: IncidenciaRow): Incidencia {
   }
 }
 
-const schemaCapabilitiesCache = new WeakMap<Pool, { auditoriaIdColumn: boolean }>()
-
-/** Detecta (y cachea por pool) si la migración de auditorías ya agregó incidencias.auditoria_id. */
+/** Detecta si la migración de auditorías ya agregó incidencias.auditoria_id. */
 async function getSchemaCapabilities(pool: Pool): Promise<{ auditoriaIdColumn: boolean }> {
-  const cached = schemaCapabilitiesCache.get(pool)
-  if (cached) return cached
-
-  try {
-    const [rows] = await pool.query<{ cnt: number }[]>(
-      "SELECT COUNT(*) AS cnt FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'incidencias' AND COLUMN_NAME = 'auditoria_id'"
-    )
-    const arr = Array.isArray(rows) ? rows : []
-    const caps = { auditoriaIdColumn: Number(arr[0]?.cnt ?? 0) > 0 }
-    schemaCapabilitiesCache.set(pool, caps)
-    return caps
-  } catch {
-    const fallback = { auditoriaIdColumn: false }
-    schemaCapabilitiesCache.set(pool, fallback)
-    return fallback
-  }
+  return { auditoriaIdColumn: await hasColumn(pool, "incidencias.auditoria_id") }
 }
 
 async function buildIncidenciaSelect(pool: Pool): Promise<string> {

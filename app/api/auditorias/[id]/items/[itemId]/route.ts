@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { auditoriaItemWithEmpresa, getAuditoriaItemById, linkIncidenciaToItem, marcarItem } from "@/lib/data"
+import type { AuditoriaItem } from "@/lib/types"
 import { userCanAudit } from "@/lib/auth-roles"
 import { apiError } from "@/lib/api-error"
 import { auditoriaItemPatchSchema, readBody, readUrlId } from "@/lib/api-schemas"
@@ -34,8 +35,9 @@ export async function PATCH(
 
   try {
     const marca = body.resultado !== undefined || body.datos_correctos !== undefined || body.comentario !== undefined
+    let item: AuditoriaItem | null = null
     if (marca) {
-      await marcarItem(found.pool, itemUrlId.numericId, {
+      item = await marcarItem(found.pool, itemUrlId.numericId, {
         resultado: body.resultado,
         datos_correctos: body.datos_correctos,
         comentario: body.comentario,
@@ -44,14 +46,15 @@ export async function PATCH(
       })
     }
     if (body.incidencia_id !== undefined) {
-      await linkIncidenciaToItem(
+      item = await linkIncidenciaToItem(
         found.pool,
         itemUrlId.numericId,
         body.incidencia_id?.numericId ?? null,
         found.auditoria.id
       )
     }
-    const item = await getAuditoriaItemById(found.pool, itemUrlId.numericId)
+    // marcarItem y linkIncidenciaToItem ya devuelven el renglón actualizado.
+    item ??= await getAuditoriaItemById(found.pool, itemUrlId.numericId)
     if (!item) return NextResponse.json({ error: "Renglón de auditoría no encontrado" }, { status: 404 })
     return NextResponse.json({ item: auditoriaItemWithEmpresa(found.empresaId, item) })
   } catch (err) {

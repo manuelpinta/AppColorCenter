@@ -1,5 +1,6 @@
 import type { Pool } from "mysql2/promise"
 import { ClientError } from "@/lib/client-error"
+import { hasColumn } from "./schema-columns"
 
 /** Obtiene usuario por nombre; si no existe, lo crea y devuelve su id. Útil para reportado_por_id y tecnico_id. */
 export async function getOrCreateUsuarioByNombre(pool: Pool, nombre: string): Promise<number> {
@@ -39,7 +40,7 @@ export async function getOrCreateUsuarioFromAuth0(pool: Pool, user: Auth0UserIde
   const nombre = normalizeNombre(user)
   const email = user.email?.trim() || null
 
-  if (!sub) {
+  if (!sub || !(await hasColumn(pool, "usuarios.auth0_sub"))) {
     return getOrCreateUsuarioByNombre(pool, nombre)
   }
 

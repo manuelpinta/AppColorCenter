@@ -4,6 +4,7 @@ import { ClientError } from "@/lib/client-error"
 import type { EmpresaId } from "@/lib/db"
 import { getPool, getEmpresaIdsForDataLayer, getEmpresaIdsToSearch, clearPool } from "@/lib/db"
 import { parseId } from "./ids"
+import { hasColumn } from "./schema-columns"
 import { timed, withTimeout, getEmpresaQueryTimeoutMs } from "./timing"
 import { getCachedIf, cacheKeyForEmpresas, invalidateCachedList } from "./cache"
 
@@ -28,25 +29,8 @@ type MantenimientoRow = {
   estado_nombre: string | null
 }
 
-const schemaCapabilitiesCache = new WeakMap<Pool, { realizadoPorColumn: boolean }>()
-
 async function getSchemaCapabilities(pool: Pool): Promise<{ realizadoPorColumn: boolean }> {
-  const cached = schemaCapabilitiesCache.get(pool)
-  if (cached) return cached
-
-  try {
-    const [rows] = await pool.query<{ cnt: number }[]>(
-      "SELECT COUNT(*) AS cnt FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'mantenimientos' AND COLUMN_NAME = 'realizado_por'"
-    )
-    const arr = Array.isArray(rows) ? rows : []
-    const caps = { realizadoPorColumn: Number(arr[0]?.cnt ?? 0) > 0 }
-    schemaCapabilitiesCache.set(pool, caps)
-    return caps
-  } catch {
-    const fallback = { realizadoPorColumn: false }
-    schemaCapabilitiesCache.set(pool, fallback)
-    return fallback
-  }
+  return { realizadoPorColumn: await hasColumn(pool, "mantenimientos.realizado_por") }
 }
 
 function mapMantenimientoRow(row: MantenimientoRow): Mantenimiento {

@@ -4,6 +4,7 @@ import { crearIncidencia } from "@/lib/data"
 import { parseId } from "@/lib/data/ids"
 import { invalidateCachedList } from "@/lib/data/cache"
 import { userCanCreateIncidencias } from "@/lib/auth-roles"
+import { getSessionUsuarioId } from "@/lib/auditoria-api"
 import { apiError } from "@/lib/api-error"
 import { incidenciaCreateSchema, readBody } from "@/lib/api-schemas"
 
@@ -54,6 +55,7 @@ export async function POST(request: NextRequest) {
     const incidencia = await crearIncidencia(pool, {
       sucursal_id: sucursal.numericId,
       equipo_id: equipoNumericId,
+      reportado_por_id: await getSessionUsuarioId(pool),
       fecha_reporte: body.fecha_reporte ?? new Date().toISOString().slice(0, 10),
       descripcion: body.descripcion,
       severidad: body.severidad,
