@@ -9,7 +9,7 @@ import {
 } from "@/lib/data"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
-import { userCanWrite } from "@/lib/auth-roles"
+import { userCanViewAuditorias, userCanWrite } from "@/lib/auth-roles"
 import { IncidenciaEstadoEditor } from "@/components/incidencia-estado-editor"
 import {
   ArrowLeft,
@@ -27,8 +27,9 @@ export default async function DetalleIncidenciaPage({ params }: { params: Promis
   if (!found) notFound()
   const { incidencia, pool, empresaId } = found
 
-  const [canWrite, sucursales, equipo, mantenimientosRaw] = await Promise.all([
+  const [canWrite, showAuditoria, sucursales, equipo, mantenimientosRaw] = await Promise.all([
     userCanWrite(),
+    userCanViewAuditorias(),
     getSucursalesByEmpresa(empresaId),
     incidencia.equipo_id ? getEquipoById(pool, incidencia.equipo_id) : Promise.resolve(null),
     getMantenimientosByIncidenciaId(pool, incidencia.id),
@@ -158,7 +159,7 @@ export default async function DetalleIncidenciaPage({ params }: { params: Promis
                     )}
                   </div>
                 </div>
-                {incidencia.auditoria_id && (
+                {showAuditoria && incidencia.auditoria_id && (
                   <div className="flex items-start gap-3">
                     <ClipboardCheck className="h-5 w-5 text-primary/60 mt-0.5" />
                     <div>

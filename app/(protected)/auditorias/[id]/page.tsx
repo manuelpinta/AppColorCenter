@@ -7,11 +7,12 @@ import {
   getEquiposBySucursal,
   buildEquipoCompositeId,
 } from "@/lib/data"
-import { userCanAudit, userCanWrite } from "@/lib/auth-roles"
+import { requireViewAuditorias, userCanAudit, userCanWrite } from "@/lib/auth-roles"
 import { AuditoriaChecklist } from "@/components/auditoria-checklist"
 import type { EquipoWithEmpresa } from "@/lib/types"
 
 export default async function AuditoriaDetallePage({ params }: { params: Promise<{ id: string }> }) {
+  await requireViewAuditorias("/auditorias")
   const { id } = await params
   const found = await findAuditoriaInAllBases(id)
   if (!found) notFound()

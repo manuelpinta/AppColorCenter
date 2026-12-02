@@ -5,14 +5,14 @@ import {
   cerrarAuditoria,
   getAuditoriaDetalle,
 } from "@/lib/data"
-import { userCanAudit, userCanRead } from "@/lib/auth-roles"
+import { userCanAudit, userCanViewAuditorias } from "@/lib/auth-roles"
 import { apiError } from "@/lib/api-error"
 import { auditoriaPatchSchema, readBody } from "@/lib/api-schemas"
 import { loadAuditoriaForRequest } from "@/lib/auditoria-api"
 
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  if (!(await userCanRead())) {
-    return NextResponse.json({ error: "No autenticado" }, { status: 401 })
+  if (!(await userCanViewAuditorias())) {
+    return NextResponse.json({ error: "No tienes permisos para ver auditorías" }, { status: 403 })
   }
   const { id } = await params
   const found = await loadAuditoriaForRequest(id)

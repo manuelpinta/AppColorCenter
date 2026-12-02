@@ -9,6 +9,7 @@ import {
   ClipboardList,
   AlertTriangle,
   ClipboardCheck,
+  Inbox,
   BarChart3,
   LogOut,
   LogIn,
@@ -24,15 +25,28 @@ const navigation = [
   { name: "Equipos", short: "Equipos", href: "/equipos", icon: Wrench },
   { name: "Mantenimientos", short: "Manten.", href: "/mantenimientos", icon: ClipboardList },
   { name: "Incidencias", short: "Incid.", href: "/incidencias", icon: AlertTriangle },
-  { name: "Auditorías", short: "Audit.", href: "/auditorias", icon: ClipboardCheck },
+  { name: "Auditorías", short: "Audit.", href: "/auditorias", icon: ClipboardCheck, auditoriaOnly: true },
+  { name: "Ajustes", short: "Ajustes", href: "/auditorias/ajustes", icon: Inbox, writeOnly: true },
   { name: "Reportes", short: "Report.", href: "/reportes", icon: BarChart3 },
 ]
+
+function visibleNav(roles: string[] | undefined) {
+  const list = roles ?? []
+  const isAuditoria = list.includes("Auditoria") || list.includes("auditoria")
+  const canWrite = list.includes("soporte") || list.includes("soporte-central")
+  return navigation.filter((item) => {
+    if ("auditoriaOnly" in item && item.auditoriaOnly) return isAuditoria
+    if ("writeOnly" in item && item.writeOnly) return canWrite
+    return true
+  })
+}
 
 /** URL pública (portal de tickets, mailto:..., etc.). Definir en .env: NEXT_PUBLIC_SUPPORT_URL */
 const supportUrl = process.env.NEXT_PUBLIC_SUPPORT_URL?.trim()
 
 export function Sidebar({ session }: { session: SessionForClient }) {
   const pathname = usePathname()
+  const items = visibleNav(session?.user?.roles)
 
   return (
     <>
@@ -52,9 +66,12 @@ export function Sidebar({ session }: { session: SessionForClient }) {
 
           {/* Navigation */}
           <nav className="flex-1 px-3 py-6 space-y-1">
-            {navigation.map((item) => {
+            {items.map((item) => {
               const isActive =
-                pathname === item.href || (item.href !== "/" && pathname.startsWith(item.href))
+                item.href === "/auditorias"
+                  ? pathname === "/auditorias" ||
+                    (pathname.startsWith("/auditorias/") && !pathname.startsWith("/auditorias/ajustes"))
+                  : pathname === item.href || (item.href !== "/" && pathname.startsWith(item.href))
               return (
                 <Link
                   key={item.name}
@@ -119,9 +136,12 @@ export function Sidebar({ session }: { session: SessionForClient }) {
         aria-label="Navegación principal"
       >
         <div className="flex items-center justify-around px-1 py-2">
-          {navigation.map((item) => {
+          {items.map((item) => {
             const isActive =
-              pathname === item.href || (item.href !== "/" && pathname.startsWith(item.href))
+              item.href === "/auditorias"
+                ? pathname === "/auditorias" ||
+                  (pathname.startsWith("/auditorias/") && !pathname.startsWith("/auditorias/ajustes"))
+                : pathname === item.href || (item.href !== "/" && pathname.startsWith(item.href))
             return (
               <Link
                 key={item.name}
