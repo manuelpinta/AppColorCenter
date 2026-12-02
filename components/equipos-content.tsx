@@ -29,6 +29,7 @@ export function EquiposContent({ equipos, colorCenters, canWrite, showLeasingInf
   const [sucursalId, setSucursalId] = useState("all")
   const [propiedad, setPropiedad] = useState<"all" | "Propio" | "Arrendado">("all")
   const [soloPorVencer, setSoloPorVencer] = useState(false)
+  const [usoComputadora, setUsoComputadora] = useState<"all" | "Color Center" | "Punto de Venta">("all")
   const ccIndex = useMemo(() => buildColorCenterIndex(colorCenters), [colorCenters])
 
   const filteredEquipos = useMemo(() => {
@@ -61,20 +62,27 @@ export function EquiposContent({ equipos, colorCenters, canWrite, showLeasingInf
             const v = new Date(eq.fecha_vencimiento_arrendamiento)
             return v >= hoy && v <= limiteVencer
           })())
-      return matchSearch && matchSucursal && matchPropiedad && matchPorVencer
+      const effectiveUso = eq.uso_computadora ?? "Color Center"
+      const matchUso =
+        usoComputadora === "all" ||
+        eq.tipo_equipo !== "Equipo de Computo" ||
+        effectiveUso === usoComputadora
+      return matchSearch && matchSucursal && matchPropiedad && matchPorVencer && matchUso
     })
-  }, [equipos, ccIndex, search, sucursalId, propiedad, soloPorVencer, showLeasingInfo])
+  }, [equipos, ccIndex, search, sucursalId, propiedad, soloPorVencer, showLeasingInfo, usoComputadora])
   const activeFilters = [
     search.trim() ? `Busqueda: ${search.trim()}` : null,
     sucursalId !== "all" ? "Sucursal" : null,
     showLeasingInfo && propiedad !== "all" ? `Propiedad: ${propiedad}` : null,
     showLeasingInfo && soloPorVencer ? "Por vencer" : null,
+    usoComputadora !== "all" ? `Uso: ${usoComputadora}` : null,
   ].filter(Boolean) as string[]
   const clearFilters = () => {
     setSearch("")
     setSucursalId("all")
     setPropiedad("all")
     setSoloPorVencer(false)
+    setUsoComputadora("all")
   }
 
   return (
@@ -117,6 +125,19 @@ export function EquiposContent({ equipos, colorCenters, canWrite, showLeasingInf
               colorCenters={colorCenters}
               triggerClassName="w-full sm:w-auto sm:min-w-[200px] min-h-[44px] sm:min-h-[40px]"
             />
+            <Select
+              value={usoComputadora}
+              onValueChange={(v) => setUsoComputadora(v as "all" | "Color Center" | "Punto de Venta")}
+            >
+              <SelectTrigger className="w-full sm:w-auto sm:min-w-[200px] h-10 min-h-[44px] sm:min-h-0">
+                <SelectValue placeholder="Uso (computadora)" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todos (uso)</SelectItem>
+                <SelectItem value="Color Center">Color Center</SelectItem>
+                <SelectItem value="Punto de Venta">Punto de Venta</SelectItem>
+              </SelectContent>
+            </Select>
             {showLeasingInfo && (
               <>
                 <Select value={propiedad} onValueChange={(v) => setPropiedad(v as "all" | "Propio" | "Arrendado")}>

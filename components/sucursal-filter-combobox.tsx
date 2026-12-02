@@ -25,6 +25,8 @@ interface SucursalFilterComboboxProps {
   onValueChange: (value: string) => void
   colorCenters: ColorCenter[]
   placeholder?: string
+  /** Si false, no ofrece "Todas las sucursales" (útil en formularios de alta). Default true. */
+  allowAll?: boolean
   triggerClassName?: string
 }
 
@@ -33,16 +35,19 @@ export function SucursalFilterCombobox({
   onValueChange,
   colorCenters,
   placeholder = "Sucursal",
+  allowAll = true,
   triggerClassName,
 }: SucursalFilterComboboxProps) {
   const [open, setOpen] = useState(false)
 
   const selected =
-    value === "all"
+    !value || value === "all"
       ? null
       : colorCenters.find((c) =>
           (c.empresa_id && c.id ? buildSucursalCompositeId(c.empresa_id as any, c) : c.id) === value
         )
+
+  const emptyLabel = allowAll && (!value || value === "all") ? "Todas las sucursales" : placeholder
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -60,7 +65,7 @@ export function SucursalFilterCombobox({
           <span className="flex items-center gap-2 truncate">
             <Building2 className="h-4 w-4 shrink-0 text-muted-foreground" />
             <span className="truncate">
-              {selected ? `${selected.nombre_sucursal} (${selected.codigo_interno})` : "Todas las sucursales"}
+              {selected ? `${selected.nombre_sucursal} (${selected.codigo_interno})` : emptyLabel}
             </span>
           </span>
           <ChevronDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
@@ -72,15 +77,17 @@ export function SucursalFilterCombobox({
           <CommandList>
             <CommandEmpty>No hay sucursales que coincidan.</CommandEmpty>
             <CommandGroup>
-              <CommandItem
-                value="todas las sucursales"
-                onSelect={() => {
-                  onValueChange("all")
-                  setOpen(false)
-                }}
-              >
-                Todas las sucursales
-              </CommandItem>
+              {allowAll && (
+                <CommandItem
+                  value="todas las sucursales"
+                  onSelect={() => {
+                    onValueChange("all")
+                    setOpen(false)
+                  }}
+                >
+                  Todas las sucursales
+                </CommandItem>
+              )}
               {colorCenters.map((cc) => {
                 const compositeId =
                   cc.empresa_id && cc.id ? buildSucursalCompositeId(cc.empresa_id as any, cc) : cc.id

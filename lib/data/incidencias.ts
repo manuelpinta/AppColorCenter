@@ -4,6 +4,7 @@ import type { Incidencia, EstadoIncidencia, SeveridadIncidencia, IncidenciaWithE
 import type { EmpresaId } from "@/lib/db"
 import { getPool, getEmpresaIdsForDataLayer, getEmpresaIdsToSearch } from "@/lib/db"
 import { parseId } from "./ids"
+import { hasColumn } from "./schema-columns"
 import { getDefaultUsuarioId } from "./usuarios"
 import { timed, withTimeout, getEmpresaQueryTimeoutMs } from "./timing"
 import { getCachedIf, cacheKeyForEmpresas } from "./cache"
@@ -18,6 +19,7 @@ type IncidenciaRow = {
   severidad_id: number | null
   estado_id: number
   notas: string | null
+  auditoria_id?: number | null
   created_at: unknown
   reportado_nombre: string | null
   severidad_nombre: string | null
@@ -35,13 +37,22 @@ function mapIncidenciaRow(row: IncidenciaRow): Incidencia {
     severidad: (row.severidad_nombre as SeveridadIncidencia) ?? null,
     estado: (row.estado_nombre as EstadoIncidencia) ?? "Reportada",
     notas: row.notas ?? null,
+    auditoria_id: row.auditoria_id != null ? String(row.auditoria_id) : null,
     created_at: row.created_at != null ? String(row.created_at) : "",
   }
 }
 
-const INCIDENCIA_SELECT = `
+/** Detecta si la migración de auditorías ya agregó incidencias.auditoria_id. */
+async function getSchemaCapabilities(pool: Pool): Promise<{ auditoriaIdColumn: boolean }> {
+  return { auditoriaIdColumn: await hasColumn(pool, "incidencias.auditoria_id") }
+}
+
+async function buildIncidenciaSelect(pool: Pool): Promise<string> {
+  const caps = await getSchemaCapabilities(pool)
+  const auditoriaSql = caps.auditoriaIdColumn ? "i.auditoria_id" : "NULL"
+  return `
   SELECT i.id, i.equipo_id, i.sucursal_id, i.reportado_por_id, i.fecha_reporte, i.descripcion,
-         i.severidad_id, i.estado_id, i.notas, i.created_at,
+         i.severidad_id, i.estado_id, i.notas, ${auditoriaSql} AS auditoria_id, i.created_at,
          NULLIF(TRIM(u.nombre), '') AS reportado_nombre,
          sev.nombre AS severidad_nombre,
          est.nombre AS estado_nombre
@@ -50,10 +61,12 @@ const INCIDENCIA_SELECT = `
   LEFT JOIN cat_severidades sev ON sev.id = i.severidad_id
   LEFT JOIN cat_estados_incidencia est ON est.id = i.estado_id
 `
+}
 
 async function queryIncidencias(pool: Pool, where: string, params: unknown[] = []): Promise<Incidencia[]> {
+  const select = await buildIncidenciaSelect(pool)
   const [rows] = await pool.query<IncidenciaRow[]>(
-    `${INCIDENCIA_SELECT} ${where} ORDER BY i.fecha_reporte DESC, i.id DESC`,
+    `${select} ${where} ORDER BY i.fecha_reporte DESC, i.id DESC`,
     params
   )
   return (Array.isArray(rows) ? rows : []).map(mapIncidenciaRow)
@@ -88,8 +101,13 @@ export async function crearIncidencia(
     severidad: Incidencia["severidad"]
     estado: Incidencia["estado"]
     notas: string | null
+    /** Auditoría de origen (id numérico). Solo se guarda si la columna existe en la BD. */
+    auditoria_id?: string | null
   }
 ): Promise<Incidencia> {
+  const caps = await getSchemaCapabilities(pool)
+  const auditoriaId = data.auditoria_id ? Number(data.auditoria_id) : null
+  if (auditoriaId != null && !Number.isInteger(auditoriaId)) throw new ClientError("auditoria_id inválido")
   const reportadoPorId =
     data.reportado_por_id != null ? data.reportado_por_id : await getDefaultUsuarioId(pool)
   const [estadoRows] = await pool.query<{ id: number }[]>(
@@ -103,24 +121,89 @@ export async function crearIncidencia(
     const [sevRows] = await pool.query<{ id: number }[]>("SELECT id FROM cat_severidades WHERE nombre = ?", [data.severidad])
     severidadId = Array.isArray(sevRows) && sevRows[0] ? sevRows[0].id : null
   }
+  const columns = ["equipo_id", "sucursal_id", "reportado_por_id", "fecha_reporte", "descripcion", "severidad_id", "estado_id", "notas"]
+  const values: unknown[] = [
+    data.equipo_id || null,
+    data.sucursal_id,
+    reportadoPorId,
+    data.fecha_reporte,
+    data.descripcion,
+    severidadId,
+    estadoId,
+    data.notas ?? null,
+  ]
+  if (caps.auditoriaIdColumn && auditoriaId != null) {
+    columns.push("auditoria_id")
+    values.push(auditoriaId)
+  }
   const [result] = await pool.query<{ insertId: number }>(
-    `INSERT INTO incidencias (equipo_id, sucursal_id, reportado_por_id, fecha_reporte, descripcion, severidad_id, estado_id, notas)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    [
-      data.equipo_id || null,
-      data.sucursal_id,
-      reportadoPorId,
-      data.fecha_reporte,
-      data.descripcion,
-      severidadId,
-      estadoId,
-      data.notas ?? null,
-    ]
+    `INSERT INTO incidencias (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
+    values
   )
   const insertId = (result as unknown as { insertId: number }).insertId
   const inc = await getIncidenciaById(pool, String(insertId))
   if (!inc) throw new Error("No se pudo leer la incidencia creada")
   return inc
+}
+
+export async function actualizarIncidencia(
+  pool: Pool,
+  incidenciaId: string,
+  data: {
+    estado?: Incidencia["estado"]
+    /** null limpia la severidad. */
+    severidad?: Incidencia["severidad"]
+    notas?: string | null
+    descripcion?: string
+  }
+): Promise<Incidencia> {
+  const updates: string[] = []
+  const values: unknown[] = []
+
+  if (data.estado !== undefined) {
+    const [rows] = await pool.query<{ id: number }[]>("SELECT id FROM cat_estados_incidencia WHERE nombre = ?", [data.estado])
+    const id = Array.isArray(rows) && rows[0] ? rows[0].id : null
+    if (id == null) throw new ClientError("Estado de incidencia no encontrado")
+    updates.push("estado_id = ?")
+    values.push(id)
+  }
+
+  if (data.severidad !== undefined) {
+    let severidadId: number | null = null
+    if (data.severidad) {
+      const [rows] = await pool.query<{ id: number }[]>("SELECT id FROM cat_severidades WHERE nombre = ?", [data.severidad])
+      severidadId = Array.isArray(rows) && rows[0] ? rows[0].id : null
+      if (severidadId == null) throw new ClientError("Severidad no encontrada")
+    }
+    updates.push("severidad_id = ?")
+    values.push(severidadId)
+  }
+
+  if (data.notas !== undefined) {
+    updates.push("notas = ?")
+    values.push(data.notas ?? null)
+  }
+
+  if (data.descripcion !== undefined) {
+    updates.push("descripcion = ?")
+    values.push(data.descripcion)
+  }
+
+  if (updates.length > 0) {
+    values.push(incidenciaId)
+    await pool.query(`UPDATE incidencias SET ${updates.join(", ")} WHERE id = ?`, values)
+  }
+
+  const inc = await getIncidenciaById(pool, incidenciaId)
+  if (!inc) throw new ClientError("Incidencia no encontrada")
+  return inc
+}
+
+/** Incidencias originadas en una auditoría. Devuelve [] si la columna auditoria_id aún no existe. */
+export async function getIncidenciasByAuditoriaId(pool: Pool, auditoriaId: string): Promise<Incidencia[]> {
+  const caps = await getSchemaCapabilities(pool)
+  if (!caps.auditoriaIdColumn) return []
+  return queryIncidencias(pool, "WHERE i.auditoria_id = ?", [auditoriaId])
 }
 
 export type { IncidenciaWithEmpresa } from "@/lib/types"

@@ -2,6 +2,7 @@ import mysql from "mysql2/promise"
 import { EMPRESA_IDS, EMPRESA_TO_ENV_KEY, type EmpresaId } from "@/lib/empresas-config"
 import { getCachedAllowedEmpresaIds } from "@/lib/allowed-empresas-context"
 import { userHasRole } from "@/lib/auth-roles"
+import { createGatedSocket } from "@/lib/mysql-connect-gate"
 
 export { EMPRESA_IDS, type EmpresaId }
 
@@ -19,7 +20,15 @@ function getUrlForEmpresa(empresaId: EmpresaId): string | null {
   return toNodeUrl(url)
 }
 
-const pools = new Map<EmpresaId, mysql.Pool>()
+/**
+ * En globalThis: Next puede cargar este módulo más de una vez (páginas, rutas API, recarga en desarrollo)
+ * y cada copia abriría sus propias conexiones.
+ */
+const globalForPools = globalThis as typeof globalThis & {
+  __colorCenterPools?: Map<EmpresaId, mysql.Pool>
+  __comunPools?: Map<EmpresaId, mysql.Pool>
+}
+const pools = (globalForPools.__colorCenterPools ??= new Map<EmpresaId, mysql.Pool>())
 
 /** Quita el pool Color Center de esa empresa para forzar reconexión (útil tras ECONNRESET). */
 export function clearPool(empresaId: EmpresaId): void {
@@ -45,9 +54,11 @@ const MYSQL_POOL_CONNECTION_LIMIT = Number(process.env.MYSQL_POOL_CONNECTION_LIM
 function parseMysqlUrl(url: string): mysql.PoolOptions {
   const u = new URL(url.replace(/^mysql:\/\//, "http://"))
   const database = u.pathname.slice(1).replace(/%2F/g, "/")
+  const port = u.port ? Number(u.port) : 3306
   return {
     host: u.hostname,
-    port: u.port ? Number(u.port) : 3306,
+    port,
+    stream: () => createGatedSocket(u.hostname, port),
     user: u.username ? decodeURIComponent(u.username) : undefined,
     password: u.password ? decodeURIComponent(u.password) : undefined,
     database: database || undefined,
@@ -184,7 +195,7 @@ function getComunUrlForEmpresa(empresaId: EmpresaId): string | null {
   return toNodeUrl(url)
 }
 
-const comunPools = new Map<EmpresaId, mysql.Pool>()
+const comunPools = (globalForPools.__comunPools ??= new Map<EmpresaId, mysql.Pool>())
 
 /** Quita el pool comun de esa empresa para forzar reconexión (útil tras ECONNRESET). */
 export function clearComunPool(empresaId: EmpresaId): void {

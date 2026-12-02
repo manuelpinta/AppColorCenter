@@ -25,13 +25,21 @@ import {
 import { ChevronLeft, Save, Loader2, ChevronDown, AlertTriangle } from "lucide-react"
 import { cn } from "@/lib/utils"
 import type { ColorCenter, Equipo } from "@/lib/types"
-import type { EstadoIncidencia, SeveridadIncidencia } from "@/lib/types"
+import type { EstadoIncidencia, SeveridadIncidencia, IncidenciaWithEmpresa } from "@/lib/types"
 
 interface IncidenciaFormProps {
   colorCenters: ColorCenter[]
   equipos: Equipo[]
   defaultSucursalId?: string
   defaultEquipoId?: string
+  /** Auditoría de origen (id compuesto emp-X-n o numérico). Se envía como auditoria_id. */
+  auditoriaId?: string
+  /** Bloquea los selectores de sucursal y equipo (útil al embeber desde una auditoría). */
+  lockSucursalEquipo?: boolean
+  /** Si se pasa, se llama tras crear la incidencia en lugar de navegar al detalle. */
+  onCreated?: (incidencia: IncidenciaWithEmpresa) => void
+  /** Si se pasa, Cancelar la invoca en lugar de enlazar a /incidencias. */
+  onCancel?: () => void
 }
 
 export function IncidenciaForm({
@@ -39,6 +47,10 @@ export function IncidenciaForm({
   equipos,
   defaultSucursalId,
   defaultEquipoId,
+  auditoriaId,
+  lockSucursalEquipo = false,
+  onCreated,
+  onCancel,
 }: IncidenciaFormProps) {
   const router = useRouter()
   const [sucursalId, setSucursalId] = useState(defaultSucursalId ?? "")
@@ -87,11 +99,17 @@ export function IncidenciaForm({
           severidad: formData.severidad || null,
           estado: formData.estado,
           notas: formData.notas.trim() || null,
+          ...(auditoriaId ? { auditoria_id: auditoriaId } : {}),
         }),
       })
       const data = await res.json()
       if (!res.ok) {
         setError(data.error ?? "Error al registrar la incidencia")
+        setIsSubmitting(false)
+        return
+      }
+      if (onCreated) {
+        onCreated(data.incidencia as IncidenciaWithEmpresa)
         setIsSubmitting(false)
         return
       }
@@ -112,12 +130,19 @@ export function IncidenciaForm({
               <AlertTriangle className="h-5 w-5 text-amber-500" />
               Reportar incidencia
             </CardTitle>
-            <Link href="/incidencias">
-              <Button type="button" variant="ghost" size="sm">
+            {onCancel ? (
+              <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
                 <ChevronLeft className="h-4 w-4 mr-2" />
                 Cancelar
               </Button>
-            </Link>
+            ) : (
+              <Link href="/incidencias">
+                <Button type="button" variant="ghost" size="sm">
+                  <ChevronLeft className="h-4 w-4 mr-2" />
+                  Cancelar
+                </Button>
+              </Link>
+            )}
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -135,6 +160,7 @@ export function IncidenciaForm({
                   type="button"
                   variant="outline"
                   role="combobox"
+                  disabled={lockSucursalEquipo}
                   className={cn("w-full justify-between font-normal", !sucursalSeleccionada && "text-muted-foreground")}
                 >
                   {sucursalSeleccionada
@@ -178,6 +204,7 @@ export function IncidenciaForm({
                     type="button"
                     variant="outline"
                     role="combobox"
+                    disabled={lockSucursalEquipo}
                     className={cn("w-full justify-between font-normal", !equipoSeleccionado && "text-muted-foreground")}
                   >
                     {equipoSeleccionado
@@ -310,9 +337,13 @@ export function IncidenciaForm({
                 </>
               )}
             </Button>
-            <Link href="/incidencias">
-              <Button type="button" variant="outline">Cancelar</Button>
-            </Link>
+            {onCancel ? (
+              <Button type="button" variant="outline" onClick={onCancel}>Cancelar</Button>
+            ) : (
+              <Link href="/incidencias">
+                <Button type="button" variant="outline">Cancelar</Button>
+              </Link>
+            )}
           </div>
         </CardContent>
       </Card>

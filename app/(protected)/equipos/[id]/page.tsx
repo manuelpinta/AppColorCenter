@@ -9,13 +9,17 @@ import {
   getComputadoraByEquipoId,
   getMantenimientosByEquipoId,
   buildEquipoCompositeId,
+  getUltimaAuditoriaByEquipoId,
+  getAuditoriaEnCursoByEquipoId,
 } from "@/lib/data"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { EquipoFotosSection } from "@/components/equipo-fotos-section"
+import { EquipoUltimaAuditoriaCard } from "@/components/equipo-ultima-auditoria-card"
+import { EquipoAuditoriaPanel } from "@/components/equipo-auditoria-panel"
 import { SucursalCerradaBadge } from "@/components/sucursal-cerrada-badge"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { userCanEditNormatividadFields, userCanWrite } from "@/lib/auth-roles"
+import { userCanEditNormatividadFields, userCanWrite, userCanAudit } from "@/lib/auth-roles"
 import {
   ArrowLeft,
   ArrowRightLeft,
@@ -38,9 +42,10 @@ import {
 
 export default async function EquipoDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const [canWrite, canEditNormatividad] = await Promise.all([
+  const [canWrite, canEditNormatividad, canAudit] = await Promise.all([
     userCanWrite(),
     userCanEditNormatividadFields(),
+    userCanAudit(),
   ])
   const canEditEquipoFields = canWrite || canEditNormatividad
   const showLeasingInfo = canEditNormatividad
@@ -53,13 +58,16 @@ export default async function EquipoDetailPage({ params }: { params: Promise<{ i
   const { equipo, pool, empresaId } = found
   const compositeId = buildEquipoCompositeId(empresaId, equipo)
 
-  const [sucursales, mantenimientos, movimientos, incidencias, fotos, computadoraOrNull] = await Promise.all([
+  const [sucursales, mantenimientos, movimientos, incidencias, fotos, computadoraOrNull, ultimaAuditoria, auditoriaEnCurso] =
+    await Promise.all([
     getSucursalesByEmpresaConCerradas(empresaId),
     getMantenimientosByEquipoId(pool, equipo.id),
     getMovimientosByEquipoId(pool, equipo.id),
     getIncidenciasByEquipoId(pool, equipo.id),
     getFotosByEquipoId(pool, equipo.id),
     equipo.tipo_equipo === "Equipo de Computo" ? getComputadoraByEquipoId(pool, equipo.id) : Promise.resolve(null),
+    getUltimaAuditoriaByEquipoId(pool, equipo.id),
+    getAuditoriaEnCursoByEquipoId(pool, equipo.id),
   ])
   const colorCenter = sucursales.find((cc) => cc.id === equipo.color_center_id) ?? null
   const computadora = computadoraOrNull
@@ -192,6 +200,17 @@ export default async function EquipoDetailPage({ params }: { params: Promise<{ i
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Información del Equipo */}
           <div className="lg:col-span-1 space-y-6">
+            {auditoriaEnCurso ? (
+              <EquipoAuditoriaPanel
+                empresaId={empresaId}
+                equipo={equipo}
+                enCurso={auditoriaEnCurso}
+                canAudit={canAudit}
+              />
+            ) : (
+              <EquipoUltimaAuditoriaCard empresaId={empresaId} ultima={ultimaAuditoria} />
+            )}
+
             <Card className="border-0 shadow-sm">
               <CardHeader>
                 <CardTitle className="text-lg">Información General</CardTitle>
@@ -244,6 +263,9 @@ export default async function EquipoDetailPage({ params }: { params: Promise<{ i
                           ? "En arrendamiento"
                           : "Propiedad nuestra"}
                     </p>
+                    {equipo.tipo_propiedad === "Arrendado" && equipo.numero_contrato && (
+                      <p className="text-sm text-muted-foreground mt-1">Contrato {equipo.numero_contrato}</p>
+                    )}
                     {equipo.tipo_propiedad === "Arrendado" && equipo.fecha_vencimiento_arrendamiento && (
                       <div className="mt-2 flex flex-wrap items-center gap-2">
                         <span className="text-sm text-muted-foreground">
@@ -335,6 +357,12 @@ export default async function EquipoDetailPage({ params }: { params: Promise<{ i
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
+                  <div>
+                    <p className="text-sm text-muted-foreground">Uso</p>
+                    <p className="font-medium text-sm">
+                      {computadora?.uso ?? equipo.uso_computadora ?? "Color Center"}
+                    </p>
+                  </div>
                   {!computadora || (!computadora.procesador && computadora.ram_gb == null && computadora.almacenamiento_gb == null && !computadora.graficos && !computadora.windows_version) ? (
                     <p className="text-sm text-muted-foreground py-2">
                       Sin especificaciones registradas. Edita el equipo para añadirlas.

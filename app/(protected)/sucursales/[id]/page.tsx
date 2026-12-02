@@ -4,6 +4,7 @@ import {
   getEquiposBySucursal,
   getIncidenciasBySucursalId,
   getEmpresaById,
+  getAuditoriasBySucursalId,
 } from "@/lib/data"
 import { ColorCenterDetail } from "@/components/color-center-detail"
 import type { EquipoWithEmpresa } from "@/lib/data"
@@ -20,11 +21,23 @@ export default async function ColorCenterDetailPage({
   if (!found) notFound()
   const { colorCenter, pool, empresaId } = found
 
-  const [equiposRaw, incidencias, empresa] = await Promise.all([
+  const [equiposRaw, incidencias, empresa, auditoriasSucursal] = await Promise.all([
     getEquiposBySucursal(pool, colorCenter.id),
     getIncidenciasBySucursalId(pool, colorCenter.id),
     getEmpresaById(empresaId),
+    getAuditoriasBySucursalId(pool, colorCenter.id),
   ])
+  const ultimaAuditoriaSucursal = auditoriasSucursal[0]
+    ? {
+        compositeId: `${empresaId}-${auditoriasSucursal[0].id}`,
+        estado: auditoriasSucursal[0].estado,
+        fecha_inicio: auditoriasSucursal[0].fecha_inicio,
+        fecha_cierre: auditoriasSucursal[0].fecha_cierre,
+        revisados: auditoriasSucursal[0].revisados,
+        total_items: auditoriasSucursal[0].total_items,
+        auditor_nombre: auditoriasSucursal[0].auditor_nombre,
+      }
+    : null
   const equipos: EquipoWithEmpresa[] = equiposRaw.map((e) => ({
     ...e,
     id: `${empresaId}-${e.id}`,
@@ -42,6 +55,7 @@ export default async function ColorCenterDetailPage({
         sucursalIdForLinks={compositeSucursalId}
         canWrite={canWrite}
         showLeasingInfo={showLeasingInfo}
+        ultimaAuditoria={ultimaAuditoriaSucursal}
       />
     </div>
   )
