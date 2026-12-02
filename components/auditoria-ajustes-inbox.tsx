@@ -50,9 +50,15 @@ function equipoEtiqueta(ajuste: AuditoriaAjusteWithEmpresa): string {
 interface AuditoriaAjustesInboxProps {
   ajustes: AuditoriaAjusteWithEmpresa[]
   encontrados: AuditoriaEquipoEncontradoWithEmpresa[]
+  /** Enlace al detalle. Solo el rol Auditoria. */
+  canOpenAuditoria?: boolean
 }
 
-export function AuditoriaAjustesInbox({ ajustes, encontrados }: AuditoriaAjustesInboxProps) {
+export function AuditoriaAjustesInbox({
+  ajustes,
+  encontrados,
+  canOpenAuditoria = false,
+}: AuditoriaAjustesInboxProps) {
   const router = useRouter()
   const [busyId, setBusyId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -175,12 +181,14 @@ export function AuditoriaAjustesInbox({ ajustes, encontrados }: AuditoriaAjustes
                           Ver equipo <ExternalLink className="h-3 w-3" />
                         </Link>
                       </div>
+                      {canOpenAuditoria && (
                       <Link href={`/auditorias/${ajuste.auditoria_id}`}>
                         <Button variant="ghost" size="sm" className="shrink-0">
                           Auditoría
                           <ExternalLink className="h-3.5 w-3.5 ml-1" />
                         </Button>
                       </Link>
+                      )}
                     </div>
 
                     <div className="rounded-md bg-muted/40 px-3 py-2 text-sm">
@@ -274,12 +282,14 @@ export function AuditoriaAjustesInbox({ ajustes, encontrados }: AuditoriaAjustes
                           </p>
                         </div>
                       </div>
+                      {canOpenAuditoria && (
                       <Link href={`/auditorias/${enc.auditoria_id}`}>
                         <Button variant="ghost" size="sm" className="shrink-0">
                           Auditoría
                           <ExternalLink className="h-3.5 w-3.5 ml-1" />
                         </Button>
                       </Link>
+                      )}
                     </div>
 
                     <dl className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm">

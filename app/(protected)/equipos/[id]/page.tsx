@@ -19,7 +19,7 @@ import { EquipoAuditoriaPanel } from "@/components/equipo-auditoria-panel"
 import { SucursalCerradaBadge } from "@/components/sucursal-cerrada-badge"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { userCanEditNormatividadFields, userCanWrite, userCanAudit } from "@/lib/auth-roles"
+import { userCanEditNormatividadFields, userCanWrite, userCanAudit, userCanViewAuditorias } from "@/lib/auth-roles"
 import {
   ArrowLeft,
   ArrowRightLeft,
@@ -42,10 +42,11 @@ import {
 
 export default async function EquipoDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const [canWrite, canEditNormatividad, canAudit] = await Promise.all([
+  const [canWrite, canEditNormatividad, canAudit, showAuditoria] = await Promise.all([
     userCanWrite(),
     userCanEditNormatividadFields(),
     userCanAudit(),
+    userCanViewAuditorias(),
   ])
   const canEditEquipoFields = canWrite || canEditNormatividad
   const showLeasingInfo = canEditNormatividad
@@ -66,8 +67,8 @@ export default async function EquipoDetailPage({ params }: { params: Promise<{ i
     getIncidenciasByEquipoId(pool, equipo.id),
     getFotosByEquipoId(pool, equipo.id),
     equipo.tipo_equipo === "Equipo de Computo" ? getComputadoraByEquipoId(pool, equipo.id) : Promise.resolve(null),
-    getUltimaAuditoriaByEquipoId(pool, equipo.id),
-    getAuditoriaEnCursoByEquipoId(pool, equipo.id),
+    showAuditoria ? getUltimaAuditoriaByEquipoId(pool, equipo.id) : Promise.resolve(null),
+    showAuditoria ? getAuditoriaEnCursoByEquipoId(pool, equipo.id) : Promise.resolve(null),
   ])
   const colorCenter = sucursales.find((cc) => cc.id === equipo.color_center_id) ?? null
   const computadora = computadoraOrNull
@@ -200,7 +201,7 @@ export default async function EquipoDetailPage({ params }: { params: Promise<{ i
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Información del Equipo */}
           <div className="lg:col-span-1 space-y-6">
-            {auditoriaEnCurso ? (
+            {showAuditoria && (auditoriaEnCurso ? (
               <EquipoAuditoriaPanel
                 empresaId={empresaId}
                 equipo={equipo}
@@ -209,7 +210,7 @@ export default async function EquipoDetailPage({ params }: { params: Promise<{ i
               />
             ) : (
               <EquipoUltimaAuditoriaCard empresaId={empresaId} ultima={ultimaAuditoria} />
-            )}
+            ))}
 
             <Card className="border-0 shadow-sm">
               <CardHeader>

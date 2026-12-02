@@ -8,7 +8,7 @@ import {
 } from "@/lib/data"
 import { ColorCenterDetail } from "@/components/color-center-detail"
 import type { EquipoWithEmpresa } from "@/lib/data"
-import { userCanEditNormatividadFields, userCanWrite } from "@/lib/auth-roles"
+import { userCanEditNormatividadFields, userCanViewAuditorias, userCanWrite } from "@/lib/auth-roles"
 
 export default async function ColorCenterDetailPage({
   params,
@@ -16,7 +16,11 @@ export default async function ColorCenterDetailPage({
   params: Promise<{ id: string }>
 }) {
   const { id } = await params
-  const [canWrite, showLeasingInfo] = await Promise.all([userCanWrite(), userCanEditNormatividadFields()])
+  const [canWrite, showLeasingInfo, showAuditoria] = await Promise.all([
+    userCanWrite(),
+    userCanEditNormatividadFields(),
+    userCanViewAuditorias(),
+  ])
   const found = await getSucursalByCompositeId(id)
   if (!found) notFound()
   const { colorCenter, pool, empresaId } = found
@@ -25,7 +29,7 @@ export default async function ColorCenterDetailPage({
     getEquiposBySucursal(pool, colorCenter.id),
     getIncidenciasBySucursalId(pool, colorCenter.id),
     getEmpresaById(empresaId),
-    getAuditoriasBySucursalId(pool, colorCenter.id),
+    showAuditoria ? getAuditoriasBySucursalId(pool, colorCenter.id) : Promise.resolve([]),
   ])
   const ultimaAuditoriaSucursal = auditoriasSucursal[0]
     ? {
@@ -55,6 +59,7 @@ export default async function ColorCenterDetailPage({
         sucursalIdForLinks={compositeSucursalId}
         canWrite={canWrite}
         showLeasingInfo={showLeasingInfo}
+        showAuditoria={showAuditoria}
         ultimaAuditoria={ultimaAuditoriaSucursal}
       />
     </div>

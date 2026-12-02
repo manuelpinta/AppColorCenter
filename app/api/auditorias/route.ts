@@ -7,15 +7,15 @@ import {
   getAuditoriasAllBases,
 } from "@/lib/data"
 import { parseId } from "@/lib/data/ids"
-import { userCanAudit, userCanRead } from "@/lib/auth-roles"
+import { userCanAudit, userCanViewAuditorias } from "@/lib/auth-roles"
 import { apiError } from "@/lib/api-error"
 import { auditoriaCreateSchema, readBody } from "@/lib/api-schemas"
 import { getSessionUsuarioId } from "@/lib/auditoria-api"
 
 /** Lista auditorías de las empresas permitidas. Filtros opcionales: ?sucursal_id= (compuesto o numérico + empresa_id), ?estado=. */
 export async function GET(request: NextRequest) {
-  if (!(await userCanRead())) {
-    return NextResponse.json({ error: "No autenticado" }, { status: 401 })
+  if (!(await userCanViewAuditorias())) {
+    return NextResponse.json({ error: "No tienes permisos para ver auditorías" }, { status: 403 })
   }
   try {
     let auditorias = await getAuditoriasAllBases()

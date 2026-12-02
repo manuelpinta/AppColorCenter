@@ -31,6 +31,8 @@ interface ColorCenterDetailProps {
   sucursalIdForLinks: string
   canWrite: boolean
   showLeasingInfo?: boolean
+  /** Tarjeta y enlaces del módulo de auditoría. Solo el rol Auditoria. */
+  showAuditoria?: boolean
   ultimaAuditoria?: {
     compositeId: string
     estado: EstadoAuditoria
@@ -50,6 +52,7 @@ export function ColorCenterDetail({
   sucursalIdForLinks,
   canWrite,
   showLeasingInfo = false,
+  showAuditoria = false,
   ultimaAuditoria = null,
 }: ColorCenterDetailProps) {
 
@@ -186,6 +189,7 @@ export function ColorCenterDetail({
         </CardContent>
       </Card>
 
+      {showAuditoria && (
       <Card className="mb-6">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
@@ -254,6 +258,7 @@ export function ColorCenterDetail({
           )}
         </CardContent>
       </Card>
+      )}
 
       <Card>
         <CardHeader>

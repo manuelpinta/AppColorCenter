@@ -1,8 +1,9 @@
 import { AuditoriasContent } from "@/components/auditorias-content"
 import { getAuditoriasAllBases, getColorCentersConCerradasAllBases } from "@/lib/data"
-import { getUserRoles, userCanAudit, userCanWrite } from "@/lib/auth-roles"
+import { getUserRoles, requireViewAuditorias, userCanAudit, userCanWrite } from "@/lib/auth-roles"
 
 export default async function AuditoriasPage() {
+  await requireViewAuditorias("/auditorias")
   const [auditorias, colorCenters, canAudit, canWrite, roles] = await Promise.all([
     getAuditoriasAllBases(),
     getColorCentersConCerradasAllBases(),

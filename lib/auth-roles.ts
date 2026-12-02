@@ -74,6 +74,23 @@ export async function userCanAudit(): Promise<boolean> {
   return roleIsAuditoria(roles) || roles.includes("soporte") || roles.includes("soporte-central")
 }
 
+/** El módulo (menú, listado y detalle) solo lo ve el rol Auditoria. */
+export async function userCanViewAuditorias(): Promise<boolean> {
+  const roles = await getUserRoles()
+  return roleIsAuditoria(roles)
+}
+
+export async function requireViewAuditorias(redirectTo: string = "/"): Promise<void> {
+  const { roles, rolesClaimPresent } = await getRolesForAuthorization()
+  if (roleIsAuditoria(roles)) return
+
+  if (!roles.length && !rolesClaimPresent) {
+    redirect("/sin-rol?reason=roles_claim_missing")
+  }
+
+  redirect(`/sin-rol?reason=insufficient_write&redirectTo=${encodeURIComponent(redirectTo)}`)
+}
+
 export async function userCanCreateIncidencias(): Promise<boolean> {
   const [canWrite, canAudit] = await Promise.all([userCanWrite(), userCanAudit()])
   return canWrite || canAudit
