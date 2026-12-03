@@ -109,10 +109,12 @@ const nullableText = z.union([z.string(), z.null()]).transform((value) => {
 
 const optionalNullableText = nullableText.optional()
 
-const tipoEquipoEnum = enumField(
-  ["Tintometrico", "Mezcladora", "Regulador", "Equipo de Computo"],
-  "tipo_equipo inválido"
-)
+/** Nombre de cat_tipos_equipo (VARCHAR 50). El catálogo ya no está fijo a los 4 tipos originales. */
+const tipoEquipoNombre = z
+  .string({ required_error: "tipo_equipo es requerido", invalid_type_error: "tipo_equipo inválido" })
+  .trim()
+  .min(1, "tipo_equipo es requerido")
+  .max(50, "tipo_equipo inválido")
 const tipoPropiedadEnum = enumField(["Propio", "Arrendado"], "tipo_propiedad inválido")
 const estadoEquipoEnum = enumField(
   ["Operativo", "Mantenimiento", "Inactivo", "Fuera de Servicio"],
@@ -180,7 +182,7 @@ const computadoraSchema = z.object({
 })
 
 const equipoBaseFields = {
-  tipo_equipo: tipoEquipoEnum,
+  tipo_equipo: tipoEquipoNombre,
   tipo_equipo_id: optionalPositiveInt("tipo_equipo_id inválido"),
   marca: optionalNullableText,
   marca_id: optionalPositiveInt("marca_id inválido"),
@@ -220,7 +222,7 @@ export const equipoPatchSchema = z.object({
     return Number(parseId(String(value).trim(), "sucursal").numericId)
   }),
   foto_url: optionalNullableText,
-  tipo_equipo: tipoEquipoEnum.optional(),
+  tipo_equipo: tipoEquipoNombre.optional(),
   tipo_equipo_id: optionalPositiveInt("tipo_equipo_id inválido"),
   marca: optionalNullableText,
   marca_id: optionalPositiveInt("marca_id inválido"),
