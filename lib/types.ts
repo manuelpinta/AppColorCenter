@@ -26,7 +26,13 @@ export interface ColorCenter {
   fecha_cierre?: string | null
 }
 
-export type TipoEquipo = "Tintometrico" | "Mezcladora" | "Regulador" | "Equipo de Computo"
+/** Nombre en cat_tipos_equipo. "Equipo de Computo" sigue siendo el tipo con ficha de PC. */
+export type TipoEquipo =
+  | "Tintometrico"
+  | "Mezcladora"
+  | "Regulador"
+  | "Equipo de Computo"
+  | (string & {})
 
 export type TipoPropiedadEquipo = "Propio" | "Arrendado"
 
