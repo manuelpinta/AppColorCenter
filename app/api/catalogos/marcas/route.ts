@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getPool, getCatalogoMaestroEmpresaId, getEmpresaIdForCatalogRead, isEmpresaAllowedForRequest } from "@/lib/db"
-import { getMarcasEquipo, getMarcasEquipoByTipo, getMarcasEquipoParaAdmin, crearMarca } from "@/lib/data/catalogos"
+import {
+  getCatalogoNombres,
+  getMarcasEquipo,
+  getMarcasEquipoByTipo,
+  getMarcasEquipoParaAdmin,
+  crearMarca,
+} from "@/lib/data/catalogos"
 import { syncMarcaToOtrasBases } from "@/lib/data/catalogos-sync"
 import { userHasRole } from "@/lib/auth-roles"
 import { apiError } from "@/lib/api-error"
@@ -19,12 +25,19 @@ export async function GET(request: NextRequest) {
     if (incluirInactivos && !(await userHasRole("soporte-central"))) {
       return NextResponse.json({ error: "No tienes permisos para ver catálogos inactivos" }, { status: 403 })
     }
-    const tipoEquipoId = request.nextUrl.searchParams.get("tipo_equipo_id")?.trim()
-    const tipoEquipoNombre = request.nextUrl.searchParams.get("tipo_equipo")?.trim()
+    let tipoEquipoId = request.nextUrl.searchParams.get("tipo_equipo_id")?.trim() || ""
+    const tipoEquipoNombre = request.nextUrl.searchParams.get("tipo_equipo")?.trim() || ""
+    if (!tipoEquipoId && tipoEquipoNombre) {
+      const tipos = await getCatalogoNombres(pool, "cat_tipos_equipo")
+      tipoEquipoId = String(tipos.find((t) => t.nombre === tipoEquipoNombre)?.id ?? "")
+    }
     const items = incluirInactivos
       ? await getMarcasEquipoParaAdmin(pool)
       : tipoEquipoId
-        ? (await getMarcasEquipoByTipo(pool, tipoEquipoId, tipoEquipoNombre || undefined)).map((m) => ({ ...m, activo: 1 }))
+        ? (await getMarcasEquipoByTipo(pool, tipoEquipoId, tipoEquipoNombre || undefined)).map((m) => ({
+            ...m,
+            activo: 1,
+          }))
         : (await getMarcasEquipo(pool)).map((m) => ({ ...m, activo: 1 }))
     return NextResponse.json(items)
   } catch (err) {
