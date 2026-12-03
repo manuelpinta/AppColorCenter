@@ -29,8 +29,10 @@ import type {
   EquipoWithEmpresa,
   IncidenciaWithEmpresa,
   ResultadoAuditoriaItem,
+  UltimoServicioResumen,
 } from "@/lib/types"
 import { CAMPO_AJUSTABLE_LABELS } from "@/lib/types"
+import { EquipoRubrosAuditoria } from "@/components/equipo-rubros-auditoria"
 import { buildEquipoCompositeId } from "@/lib/data/ids"
 import type { EmpresaId } from "@/lib/empresas-config"
 import {
@@ -55,6 +57,7 @@ interface EquipoAuditoriaPanelProps {
   computadora?: EquipoComputadora | null
   colorCenters: ColorCenter[]
   equipos: EquipoWithEmpresa[]
+  ultimoServicio?: UltimoServicioResumen | null
 }
 
 export function EquipoAuditoriaPanel({
@@ -67,9 +70,11 @@ export function EquipoAuditoriaPanel({
   computadora = null,
   colorCenters,
   equipos,
+  ultimoServicio = null,
 }: EquipoAuditoriaPanelProps) {
   const router = useRouter()
-  const auditoriaHref = `/auditorias/${empresaId}-${enCurso.auditoria_id}`
+  const auditoriaIdCompuesto = `${empresaId}-${enCurso.auditoria_id}`
+  const auditoriaHref = `/auditorias/${auditoriaIdCompuesto}`
   const [resultado, setResultado] = useState<ResultadoAuditoriaItem>(enCurso.resultado)
   const [datosCorrectos, setDatosCorrectos] = useState<boolean | null>(enCurso.datos_correctos)
   const [comentario, setComentario] = useState(enCurso.comentario ?? "")
@@ -91,12 +96,13 @@ export function EquipoAuditoriaPanel({
   const progreso =
     enCurso.total_items > 0 ? Math.round((enCurso.revisados / enCurso.total_items) * 100) : 0
 
+  const auditoriaQuery = `?auditoria=${encodeURIComponent(auditoriaIdCompuesto)}`
   const siguienteHref =
     enCurso.siguiente_equipo_id != null
       ? `/equipos/${buildEquipoCompositeId(empresaId as EmpresaId, {
           id: enCurso.siguiente_equipo_id,
           color_center_id: enCurso.siguiente_equipo_sucursal_id ?? equipo.color_center_id,
-        } as Equipo)}`
+        } as Equipo)}${auditoriaQuery}`
       : null
 
   const sinFotos = fotosCount === 0
@@ -166,6 +172,17 @@ export function EquipoAuditoriaPanel({
             </CardDescription>
           </div>
           <Badge className="bg-amber-100 text-amber-900 border-amber-200">En curso</Badge>
+        </div>
+        <div className="pt-2">
+          <EquipoRubrosAuditoria
+            data={{
+              anio_fabricacion: equipo.anio_fabricacion ?? null,
+              mes_fabricacion: equipo.mes_fabricacion ?? null,
+              updated_at: equipo.updated_at,
+              modificado_por_nombre: equipo.modificado_por_nombre ?? null,
+              ultimo_servicio: ultimoServicio,
+            }}
+          />
         </div>
         <div className="pt-2 space-y-1">
           <div className="flex justify-between text-xs text-muted-foreground">
@@ -466,6 +483,12 @@ function ProponerCambiosDialog({
   const [graficos, setGraficos] = useState(computadora?.graficos ?? "")
   const [windows, setWindows] = useState(computadora?.windows_version ?? "")
   const [so64, setSo64] = useState(computadora?.so_64bits ?? true)
+  const [anioFabricacion, setAnioFabricacion] = useState(
+    equipo.anio_fabricacion != null ? String(equipo.anio_fabricacion) : ""
+  )
+  const [mesFabricacion, setMesFabricacion] = useState(
+    equipo.mes_fabricacion != null ? String(equipo.mes_fabricacion) : ""
+  )
   const [marcas, setMarcas] = useState<{ id: string; nombre: string }[]>([])
   const [modelos, setModelos] = useState<{ id: string; nombre: string; marca_id: string }[]>([])
   const [submitting, setSubmitting] = useState(false)
@@ -484,6 +507,8 @@ function ProponerCambiosDialog({
     setGraficos(computadora?.graficos ?? "")
     setWindows(computadora?.windows_version ?? "")
     setSo64(computadora?.so_64bits ?? true)
+    setAnioFabricacion(equipo.anio_fabricacion != null ? String(equipo.anio_fabricacion) : "")
+    setMesFabricacion(equipo.mes_fabricacion != null ? String(equipo.mes_fabricacion) : "")
     setMarcaId("")
     setModeloId("")
     setError(null)
@@ -546,6 +571,14 @@ function ProponerCambiosDialog({
     }
     if ((notas.trim() || "") !== (equipo.notas ?? "").trim()) {
       cambios.push({ campo: "notas", valor_propuesto: notas.trim() || null })
+    }
+    const anioActual = equipo.anio_fabricacion != null ? String(equipo.anio_fabricacion) : ""
+    if (anioFabricacion.trim() !== anioActual) {
+      cambios.push({ campo: "anio_fabricacion", valor_propuesto: anioFabricacion.trim() || null })
+    }
+    const mesActual = equipo.mes_fabricacion != null ? String(equipo.mes_fabricacion) : ""
+    if (mesFabricacion !== mesActual) {
+      cambios.push({ campo: "mes_fabricacion", valor_propuesto: mesFabricacion || null })
     }
 
     if (isPc) {
@@ -694,6 +727,48 @@ function ProponerCambiosDialog({
           <div className="space-y-1.5">
             <Label>Notas</Label>
             <Textarea value={notas} onChange={(e) => setNotas(e.target.value)} rows={2} />
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="ajuste-anio-fabricacion">Año de fabricación</Label>
+              <Input
+                id="ajuste-anio-fabricacion"
+                type="number"
+                min={1950}
+                max={2100}
+                inputMode="numeric"
+                value={anioFabricacion}
+                onChange={(e) => setAnioFabricacion(e.target.value)}
+                placeholder="Ej: 2019"
+                className="min-h-11"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="ajuste-mes-fabricacion">Mes de fabricación</Label>
+              <Select
+                value={mesFabricacion || "none"}
+                onValueChange={(value) => setMesFabricacion(value === "none" ? "" : value)}
+              >
+                <SelectTrigger id="ajuste-mes-fabricacion" className="min-h-11">
+                  <SelectValue placeholder="Opcional" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Sin mes</SelectItem>
+                  <SelectItem value="1">Enero</SelectItem>
+                  <SelectItem value="2">Febrero</SelectItem>
+                  <SelectItem value="3">Marzo</SelectItem>
+                  <SelectItem value="4">Abril</SelectItem>
+                  <SelectItem value="5">Mayo</SelectItem>
+                  <SelectItem value="6">Junio</SelectItem>
+                  <SelectItem value="7">Julio</SelectItem>
+                  <SelectItem value="8">Agosto</SelectItem>
+                  <SelectItem value="9">Septiembre</SelectItem>
+                  <SelectItem value="10">Octubre</SelectItem>
+                  <SelectItem value="11">Noviembre</SelectItem>
+                  <SelectItem value="12">Diciembre</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
           </div>
 
           {isPc && (

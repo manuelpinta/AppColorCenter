@@ -1,5 +1,6 @@
 import { Badge } from "@/components/ui/badge"
-import type { EstadoAuditoria, ResultadoAuditoriaItem } from "@/lib/types"
+import { SEMAFORO_ETIQUETA } from "@/lib/auditoria-semaforo"
+import type { EstadoAuditoria, ResultadoAuditoriaItem, SemaforoAuditoria } from "@/lib/types"
 import { CheckCircle2, CircleDashed, SearchX, XCircle } from "lucide-react"
 
 export function AuditoriaEstadoBadge({ estado }: { estado: EstadoAuditoria }) {
@@ -15,6 +16,24 @@ export function AuditoriaEstadoBadge({ estado }: { estado: EstadoAuditoria }) {
       En curso
     </Badge>
   )
+}
+
+export function SemaforoAuditoriaBadge({
+  semaforo,
+  estado,
+}: {
+  semaforo: SemaforoAuditoria | null
+  estado?: EstadoAuditoria
+}) {
+  const value = semaforo ?? (estado === "En curso" ? "Pendiente" : null)
+  if (!value || value === "Pendiente") return null
+  const className =
+    value === "Completa"
+      ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+      : value === "Seguimiento"
+        ? "bg-rose-50 text-rose-700 border-rose-200"
+        : "bg-amber-50 text-amber-800 border-amber-200"
+  return <Badge className={className}>{SEMAFORO_ETIQUETA[value]}</Badge>
 }
 
 export function AuditoriaResultadoBadge({

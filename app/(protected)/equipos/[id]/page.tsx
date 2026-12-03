@@ -18,6 +18,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { EquipoFotosSection } from "@/components/equipo-fotos-section"
 import { EquipoUltimaAuditoriaCard } from "@/components/equipo-ultima-auditoria-card"
 import { EquipoAuditoriaPanel } from "@/components/equipo-auditoria-panel"
+import { EquipoRubrosAuditoria } from "@/components/equipo-rubros-auditoria"
+import { getUltimoServicioByEquipoId } from "@/lib/data/ultimo-servicio"
+import { parseId } from "@/lib/data/ids"
 import { SucursalCerradaBadge } from "@/components/sucursal-cerrada-badge"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -30,9 +33,9 @@ import {
   CheckCircle2,
   XCircle,
   WrenchIcon,
-  Calendar,
   User,
   Building2,
+  Calendar,
   Clock,
   DollarSign,
   AlertTriangle,
@@ -42,8 +45,22 @@ import {
   MemoryStick,
 } from "lucide-react"
 
-export default async function EquipoDetailPage({ params }: { params: Promise<{ id: string }> }) {
+function auditoriaDeRegreso(value: string | undefined): string | null {
+  if (!value) return null
+  const parsed = parseId(value, "recurso")
+  if (!parsed.empresaId || !/^\d+$/.test(parsed.numericId)) return null
+  return `/auditorias/${parsed.empresaId}-${parsed.numericId}`
+}
+
+export default async function EquipoDetailPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>
+  searchParams: Promise<{ auditoria?: string }>
+}) {
   const { id } = await params
+  const { auditoria: auditoriaQuery } = await searchParams
   const [canWrite, canEditNormatividad, canAudit, showAuditoria] = await Promise.all([
     userCanWrite(),
     userCanEditNormatividadFields(),
@@ -61,7 +78,7 @@ export default async function EquipoDetailPage({ params }: { params: Promise<{ i
   const { equipo, pool, empresaId } = found
   const compositeId = buildEquipoCompositeId(empresaId, equipo)
 
-  const [sucursales, mantenimientos, movimientos, incidencias, fotos, computadoraOrNull, ultimaAuditoria, auditoriaEnCurso, equiposLocal] =
+  const [sucursales, mantenimientos, movimientos, incidencias, fotos, computadoraOrNull, ultimaAuditoria, auditoriaEnCurso, equiposLocal, ultimoServicio] =
     await Promise.all([
     getSucursalesByEmpresaConCerradas(empresaId),
     getMantenimientosByEquipoId(pool, equipo.id),
@@ -72,6 +89,7 @@ export default async function EquipoDetailPage({ params }: { params: Promise<{ i
     showAuditoria ? getUltimaAuditoriaByEquipoId(pool, equipo.id) : Promise.resolve(null),
     showAuditoria ? getAuditoriaEnCursoByEquipoId(pool, equipo.id) : Promise.resolve(null),
     getEquiposBySucursal(pool, equipo.color_center_id),
+    getUltimoServicioByEquipoId(pool, equipo.id),
   ])
   const colorCenter = sucursales.find((cc) => cc.id === equipo.color_center_id) ?? null
   const computadora = computadoraOrNull
@@ -81,6 +99,9 @@ export default async function EquipoDetailPage({ params }: { params: Promise<{ i
     empresa_id: empresaId,
   }))
   const canUploadFotos = canWrite || (canAudit && Boolean(auditoriaEnCurso))
+  const volverAuditoria =
+    auditoriaDeRegreso(auditoriaQuery) ??
+    (auditoriaEnCurso ? `/auditorias/${empresaId}-${auditoriaEnCurso.auditoria_id}` : null)
 
   const getEstadoBadge = (estado: string) => {
     switch (estado) {
@@ -140,19 +161,21 @@ export default async function EquipoDetailPage({ params }: { params: Promise<{ i
     )
   }
 
+  const enAuditoria = Boolean(showAuditoria && auditoriaEnCurso)
+
   return (
     <div className="pb-20 lg:pb-0">
       <div className="px-4 py-0 lg:px-8 lg:py-8 max-w-6xl mx-auto">
         {/* Header: en móvil con fondo y borde para que no flote en blanco */}
         <header className="lg:mb-6 -mx-4 px-4 pt-4 pb-5 lg:mx-0 lg:px-0 lg:pt-0 lg:pb-0 lg:bg-transparent bg-muted/40 lg:rounded-none rounded-b-2xl border-b border-border/60 lg:border-0">
           <Link
-            href="/equipos"
+            href={volverAuditoria ?? "/equipos"}
             className="inline-flex items-center gap-2 min-h-[44px] text-sm text-muted-foreground hover:text-foreground touch-manipulation mb-4 lg:mb-4"
           >
             <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-background/80 border border-border/60 lg:h-auto lg:w-auto lg:bg-transparent lg:border-0 lg:p-0">
               <ArrowLeft className="h-4 w-4 lg:mr-1" />
             </span>
-            <span className="lg:inline">Volver a Equipos</span>
+            <span className="lg:inline">{volverAuditoria ? "Volver a la auditoría" : "Volver a Equipos"}</span>
           </Link>
 
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -207,10 +230,11 @@ export default async function EquipoDetailPage({ params }: { params: Promise<{ i
 
         <div className="pt-6 lg:pt-0">
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Información del Equipo */}
-          <div className="lg:col-span-1 space-y-6">
-            {showAuditoria && (auditoriaEnCurso ? (
+        <div className="flex flex-col gap-6 lg:grid lg:grid-cols-3">
+          <div className="max-lg:contents lg:col-span-1 lg:flex lg:flex-col lg:gap-6">
+            {showAuditoria && (
+            <div className={enAuditoria ? "order-1 lg:order-2" : "order-3 lg:order-2"}>
+            {auditoriaEnCurso ? (
               <EquipoAuditoriaPanel
                 empresaId={empresaId}
                 equipo={equipo}
@@ -221,10 +245,34 @@ export default async function EquipoDetailPage({ params }: { params: Promise<{ i
                 computadora={computadora}
                 colorCenters={sucursales.filter((s) => s.id === equipo.color_center_id)}
                 equipos={equiposSucursal}
+                ultimoServicio={ultimoServicio}
               />
             ) : (
               <EquipoUltimaAuditoriaCard empresaId={empresaId} ultima={ultimaAuditoria} />
-            ))}
+            )}
+            </div>
+            )}
+
+            <div className={`space-y-6 ${enAuditoria ? "order-3" : "order-1"} lg:order-1`}>
+            {!(showAuditoria && auditoriaEnCurso) && (
+            <Card className="border-0 shadow-sm">
+              <CardHeader>
+                <CardTitle className="text-lg">Datos para auditoría</CardTitle>
+                <CardDescription>Fabricación, último cambio y último servicio</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <EquipoRubrosAuditoria
+                  data={{
+                    anio_fabricacion: equipo.anio_fabricacion ?? null,
+                    mes_fabricacion: equipo.mes_fabricacion ?? null,
+                    updated_at: equipo.updated_at,
+                    modificado_por_nombre: equipo.modificado_por_nombre ?? null,
+                    ultimo_servicio: ultimoServicio,
+                  }}
+                />
+              </CardContent>
+            </Card>
+            )}
 
             <Card className="border-0 shadow-sm">
               <CardHeader>
@@ -258,7 +306,7 @@ export default async function EquipoDetailPage({ params }: { params: Promise<{ i
                       {equipo.fecha_compra
                         ? new Date(equipo.fecha_compra).toLocaleDateString("es-ES", {
                             year: "numeric",
-                            month: "long",
+                            month: "short",
                             day: "numeric",
                           })
                         : "-"}
@@ -435,10 +483,11 @@ export default async function EquipoDetailPage({ params }: { params: Promise<{ i
                 </CardContent>
               </Card>
             )}
+            </div>
           </div>
 
-          {/* Historial de Mantenimientos */}
-          <div className="lg:col-span-2">
+          <div className="max-lg:contents lg:col-span-2 lg:block lg:space-y-6">
+            <div className="order-4 lg:order-none">
             <Card className="border-0 shadow-sm">
               <CardHeader>
                 <CardTitle className="text-lg">Historial de Mantenimientos</CardTitle>
@@ -480,29 +529,26 @@ export default async function EquipoDetailPage({ params }: { params: Promise<{ i
                           </span>
                         </div>
 
-                        <p className="font-medium mb-2">{mantenimiento.descripcion}</p>
+                        <p className="font-medium mb-2 break-words">{mantenimiento.descripcion}</p>
 
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
-                          <div className="flex items-center gap-1.5 text-muted-foreground">
-                            <WrenchIcon className="h-4 w-4" />
-                            <span className="truncate">
-                              {mantenimiento.realizado_por === "Externo" ? "Externo" : "Interno"}
-                              {mantenimiento.realizado_por === "Interno" && mantenimiento.tecnico_responsable && (
-                                <> · {mantenimiento.tecnico_responsable}</>
-                              )}
-                            </span>
-                          </div>
-                          {mantenimiento.tiempo_fuera_servicio && (
-                            <div className="flex items-center gap-1.5 text-muted-foreground">
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+                          <span className="min-w-0 break-all">
+                            {mantenimiento.realizado_por === "Externo" ? "Externo" : "Interno"}
+                            {mantenimiento.realizado_por === "Interno" && mantenimiento.tecnico_responsable
+                              ? ` · ${mantenimiento.tecnico_responsable}`
+                              : ""}
+                          </span>
+                          {Number(mantenimiento.tiempo_fuera_servicio) > 0 && (
+                            <span className="inline-flex items-center gap-1.5">
                               <Clock className="h-4 w-4" />
-                              <span>{mantenimiento.tiempo_fuera_servicio}h</span>
-                            </div>
+                              {mantenimiento.tiempo_fuera_servicio} h fuera de servicio
+                            </span>
                           )}
-                          {mantenimiento.costo && (
-                            <div className="flex items-center gap-1.5 text-muted-foreground">
+                          {Number(mantenimiento.costo) > 0 && (
+                            <span className="inline-flex items-center gap-1.5">
                               <DollarSign className="h-4 w-4" />
-                              <span>${mantenimiento.costo.toLocaleString()}</span>
-                            </div>
+                              ${Number(mantenimiento.costo).toLocaleString("es-MX")}
+                            </span>
                           )}
                         </div>
 
@@ -527,10 +573,13 @@ export default async function EquipoDetailPage({ params }: { params: Promise<{ i
               </CardContent>
             </Card>
 
-            {/* Fotos del equipo (estado, varias con fecha) */}
-            <EquipoFotosSection equipoId={compositeId} fotos={fotos} canWrite={canUploadFotos} />
+            </div>
 
-            {/* Historial de movimientos */}
+            <div className="order-2 lg:order-none">
+            <EquipoFotosSection equipoId={compositeId} fotos={fotos} canWrite={canUploadFotos} />
+            </div>
+
+            <div className="order-5 space-y-6 lg:order-none">
             <Card className="border-0 shadow-sm">
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-lg">
@@ -639,6 +688,7 @@ export default async function EquipoDetailPage({ params }: { params: Promise<{ i
                 )}
               </CardContent>
             </Card>
+            </div>
           </div>
         </div>
         </div>

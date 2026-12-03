@@ -3,9 +3,14 @@ import type { Pool, RowDataPacket } from "mysql2/promise"
 /** Columnas que dependen de una migración y pueden faltar en alguna base. */
 const OPTIONAL_COLUMNS = [
   "equipos.numero_contrato",
+  "equipos.anio_fabricacion",
+  "equipos.mes_fabricacion",
+  "equipos.modificado_por_id",
   "equipo_computadora.uso",
   "incidencias.auditoria_id",
   "mantenimientos.realizado_por",
+  "mantenimiento_fotos.es_hoja_servicio",
+  "auditorias.semaforo",
   "usuarios.auth0_sub",
 ] as const
 

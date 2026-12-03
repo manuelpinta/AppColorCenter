@@ -2,15 +2,18 @@ import Link from "next/link"
 import { ArrowLeft } from "lucide-react"
 import { requireWrite, userCanViewAuditorias } from "@/lib/auth-roles"
 import { getAjustesPendientesAllBases, getEncontradosPendientesAllBases } from "@/lib/data"
+import { getAvisosAbiertosAllBases } from "@/lib/data/auditoria-avisos"
 import { AuditoriaAjustesInbox } from "@/components/auditoria-ajustes-inbox"
+import { AuditoriaSeguimientoInbox } from "@/components/auditoria-seguimiento-inbox"
 
 export default async function AuditoriaAjustesPage() {
   await requireWrite("/auditorias/ajustes")
   const canViewAuditorias = await userCanViewAuditorias()
 
-  const [ajustes, encontrados] = await Promise.all([
+  const [ajustes, encontrados, avisos] = await Promise.all([
     getAjustesPendientesAllBases(),
     getEncontradosPendientesAllBases(),
+    getAvisosAbiertosAllBases(),
   ])
 
   return (
@@ -32,6 +35,8 @@ export default async function AuditoriaAjustesPage() {
             Bandeja de soporte: apruebe cambios propuestos y gestione equipos encontrados sin registro.
           </p>
         </div>
+
+        <AuditoriaSeguimientoInbox avisos={avisos} />
 
         <AuditoriaAjustesInbox
           ajustes={ajustes}

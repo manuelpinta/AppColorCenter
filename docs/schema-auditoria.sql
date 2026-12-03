@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS auditoria_ajustes (
   auditoria_id INT NOT NULL,
   auditoria_item_id INT NOT NULL,
   equipo_id INT NOT NULL,
-  campo VARCHAR(50) NOT NULL COMMENT 'numero_serie | marca_id | modelo_id | estado | notas | uso',
+  campo VARCHAR(50) NOT NULL COMMENT 'numero_serie | marca_id | modelo_id | estado | notas | uso | campos de cómputo | anio_fabricacion | mes_fabricacion',
   valor_anterior VARCHAR(500) DEFAULT NULL COMMENT 'Valor crudo (id para marca_id/modelo_id)',
   valor_propuesto VARCHAR(500) DEFAULT NULL COMMENT 'Valor crudo (id para marca_id/modelo_id)',
   valor_anterior_texto VARCHAR(500) DEFAULT NULL COMMENT 'Texto legible (nombre de marca/modelo)',

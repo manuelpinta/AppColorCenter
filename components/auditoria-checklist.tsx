@@ -32,6 +32,9 @@ import type {
 } from "@/lib/types"
 import type { EquipoWithEmpresa } from "@/lib/types"
 import { ArrowLeft, Loader2, Plus } from "lucide-react"
+import { SemaforoAuditoriaBadge } from "@/components/auditoria-badges"
+import { EquipoRubrosAuditoria, type EquipoRubrosAuditoriaData } from "@/components/equipo-rubros-auditoria"
+import { parseEquipoId } from "@/lib/data/ids"
 import { cn } from "@/lib/utils"
 import { Checkbox } from "@/components/ui/checkbox"
 
@@ -41,14 +44,31 @@ interface AuditoriaChecklistProps {
   canWrite: boolean
   colorCenters: ColorCenter[]
   equipos: EquipoWithEmpresa[]
+  rubrosByEquipoId?: Record<string, EquipoRubrosAuditoriaData>
+  volverHref?: string
+  volverLabel?: string
 }
 
-export function AuditoriaChecklist({ auditoria, canAudit }: AuditoriaChecklistProps) {
+const RUBROS_VACIOS: EquipoRubrosAuditoriaData = {
+  anio_fabricacion: null,
+  mes_fabricacion: null,
+  updated_at: null,
+  modificado_por_nombre: null,
+  ultimo_servicio: null,
+}
+
+export function AuditoriaChecklist({
+  auditoria,
+  canAudit,
+  rubrosByEquipoId = {},
+  volverHref = "/auditorias",
+  volverLabel = "Volver a auditorías",
+}: AuditoriaChecklistProps) {
   const router = useRouter()
   const enCurso = auditoria.estado === "En curso"
   const editable = enCurso && canAudit
 
-  const [itemFilter, setItemFilter] = useState<"pendientes" | "todos">("pendientes")
+  const [itemFilter, setItemFilter] = useState<"pendientes" | "todos">(enCurso ? "pendientes" : "todos")
   const [closeOpen, setCloseOpen] = useState(false)
   const [closing, setClosing] = useState(false)
   const [closeError, setCloseError] = useState<string | null>(null)
@@ -108,11 +128,11 @@ export function AuditoriaChecklist({ auditoria, canAudit }: AuditoriaChecklistPr
   return (
     <div className="max-w-3xl mx-auto lg:max-w-4xl">
       <Link
-        href="/auditorias"
+        href={volverHref}
         className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground mb-3"
       >
         <ArrowLeft className="h-4 w-4" />
-        Volver a auditorías
+        {volverLabel}
       </Link>
 
       <div className="sticky top-0 z-30 -mx-4 px-4 lg:-mx-8 lg:px-8 py-3 mb-4 bg-background/95 backdrop-blur border-b border-border">
@@ -127,6 +147,7 @@ export function AuditoriaChecklist({ auditoria, canAudit }: AuditoriaChecklistPr
               ) : (
                 <Badge className="bg-slate-100 text-slate-700 border-slate-200">Cerrada</Badge>
               )}
+              <SemaforoAuditoriaBadge semaforo={auditoria.semaforo} estado={auditoria.estado} />
               <span>
                 {auditoria.revisados}/{auditoria.total_items} revisados
               </span>
@@ -192,14 +213,18 @@ export function AuditoriaChecklist({ auditoria, canAudit }: AuditoriaChecklistPr
             {itemsVisibles.map((item) => {
               const eq = item.equipo
               const ajustesPend = (ajustesByItem.get(item.id) ?? []).filter((a) => a.estado === "Pendiente")
+              const rubro = rubrosByEquipoId[parseEquipoId(item.equipo_id).numericId] ?? RUBROS_VACIOS
               return (
-                <li key={item.id}>
+                <li key={item.id} className="rounded-lg border bg-card">
+                  <div className="px-3 pt-3 sm:px-4">
+                    <EquipoRubrosAuditoria data={rubro} />
+                  </div>
                   <Link
-                    href={`/equipos/${item.equipo_id}`}
+                    href={`/equipos/${item.equipo_id}?auditoria=${encodeURIComponent(auditoria.id)}`}
                     className={cn(
-                      "flex items-center gap-3 rounded-lg border bg-card p-3 sm:p-4 transition-colors",
+                      "flex items-center gap-3 p-3 sm:p-4 transition-colors",
                       "hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      item.resultado === "Pendiente" && editable && "border-amber-200/80"
+                      item.resultado === "Pendiente" && editable && "bg-amber-50/40"
                     )}
                   >
                     <div className="min-w-0 flex-1">

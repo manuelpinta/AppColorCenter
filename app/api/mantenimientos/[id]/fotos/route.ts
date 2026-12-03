@@ -33,6 +33,12 @@ export async function POST(
   let url: string
   let fecha_foto: string
   let descripcion: string | null = null
+  let es_hoja_servicio = false
+
+  const parseEsHojaServicio = (value: FormDataEntryValue | string | boolean | undefined | null): boolean => {
+    if (value === true || value === "true" || value === "1") return true
+    return false
+  }
 
   if (contentType.includes("multipart/form-data")) {
     const formData = await request.formData()
@@ -53,6 +59,7 @@ export async function POST(
     }
     fecha_foto = fecha
     descripcion = typeof desc === "string" && desc.trim() ? desc.trim() : null
+    es_hoja_servicio = parseEsHojaServicio(formData.get("es_hoja_servicio"))
 
     try {
       const supabase = getSupabaseServer()
@@ -73,7 +80,7 @@ export async function POST(
       return apiError(err, "No se pudo subir la imagen", 503)
     }
   } else {
-    let body: { url: string; fecha_foto: string; descripcion?: string | null }
+    let body: { url: string; fecha_foto: string; descripcion?: string | null; es_hoja_servicio?: boolean }
     try {
       body = await request.json()
     } catch {
@@ -88,6 +95,7 @@ export async function POST(
     url = body.url.trim()
     fecha_foto = body.fecha_foto
     descripcion = body.descripcion?.trim() || null
+    es_hoja_servicio = parseEsHojaServicio(body.es_hoja_servicio)
   }
 
   try {
@@ -96,6 +104,7 @@ export async function POST(
       url,
       fecha_foto,
       descripcion,
+      es_hoja_servicio: es_hoja_servicio || undefined,
     })
     return NextResponse.json({ foto })
   } catch (err) {

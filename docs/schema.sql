@@ -297,6 +297,9 @@ CREATE TABLE equipos (
   foto_url VARCHAR(500) DEFAULT NULL COMMENT 'Legacy; preferir equipo_fotos',
   documentos_url VARCHAR(500) DEFAULT NULL,
   notas TEXT DEFAULT NULL,
+  anio_fabricacion SMALLINT DEFAULT NULL COMMENT 'Año de fabricación',
+  mes_fabricacion TINYINT DEFAULT NULL COMMENT 'Mes de fabricación 1-12, opcional',
+  modificado_por_id INT DEFAULT NULL COMMENT 'FK a usuarios; último usuario que guardó el equipo',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   CONSTRAINT fk_equipos_tipo FOREIGN KEY (tipo_equipo_id) REFERENCES cat_tipos_equipo(id),
@@ -307,7 +310,8 @@ CREATE TABLE equipos (
   CONSTRAINT fk_equipos_impresora FOREIGN KEY (equipo_impresora_id) REFERENCES equipos(id) ON DELETE SET NULL,
   CONSTRAINT fk_equipos_propiedad FOREIGN KEY (tipo_propiedad_id) REFERENCES cat_tipos_propiedad(id),
   CONSTRAINT fk_equipos_arrendador FOREIGN KEY (arrendador_id) REFERENCES arrendadores(id) ON DELETE SET NULL,
-  CONSTRAINT fk_equipos_estado FOREIGN KEY (estado_id) REFERENCES cat_estados_equipo(id)
+  CONSTRAINT fk_equipos_estado FOREIGN KEY (estado_id) REFERENCES cat_estados_equipo(id),
+  CONSTRAINT fk_equipos_modificado_por FOREIGN KEY (modificado_por_id) REFERENCES usuarios(id) ON DELETE SET NULL
 );
 CREATE INDEX idx_equipos_sucursal ON equipos(sucursal_id);
 CREATE INDEX idx_equipos_tipo ON equipos(tipo_equipo_id);
@@ -418,6 +422,7 @@ CREATE TABLE mantenimiento_fotos (
   url VARCHAR(500) NOT NULL,
   fecha_foto DATE NOT NULL,
   descripcion VARCHAR(255) DEFAULT NULL,
+  es_hoja_servicio TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1 = foto de la hoja de servicio',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT fk_mantenimiento_fotos_mantenimiento FOREIGN KEY (mantenimiento_id) REFERENCES mantenimientos(id) ON DELETE CASCADE
 );
@@ -454,6 +459,7 @@ CREATE TABLE auditorias (
   fecha_inicio DATE NOT NULL,
   fecha_cierre DATE DEFAULT NULL,
   estado VARCHAR(20) NOT NULL DEFAULT 'En curso' COMMENT 'En curso | Cerrada',
+  semaforo VARCHAR(20) DEFAULT NULL COMMENT 'Completa | Diferencias | Seguimiento',
   notas TEXT DEFAULT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -461,6 +467,7 @@ CREATE TABLE auditorias (
 );
 CREATE INDEX idx_auditorias_sucursal ON auditorias(sucursal_id);
 CREATE INDEX idx_auditorias_estado ON auditorias(estado);
+CREATE INDEX idx_auditorias_semaforo ON auditorias(semaforo);
 
 CREATE TABLE auditoria_items (
   id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -488,7 +495,7 @@ CREATE TABLE auditoria_ajustes (
   auditoria_id INT NOT NULL,
   auditoria_item_id INT NOT NULL,
   equipo_id INT NOT NULL,
-  campo VARCHAR(50) NOT NULL COMMENT 'numero_serie | marca_id | modelo_id | estado | notas | uso',
+  campo VARCHAR(50) NOT NULL COMMENT 'numero_serie | marca_id | modelo_id | estado | notas | uso | campos de cómputo | anio_fabricacion | mes_fabricacion',
   valor_anterior VARCHAR(500) DEFAULT NULL COMMENT 'Valor crudo (id para marca_id/modelo_id)',
   valor_propuesto VARCHAR(500) DEFAULT NULL COMMENT 'Valor crudo (id para marca_id/modelo_id)',
   valor_anterior_texto VARCHAR(500) DEFAULT NULL COMMENT 'Texto legible (nombre de marca/modelo)',

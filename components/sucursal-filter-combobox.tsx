@@ -27,6 +27,7 @@ interface SucursalFilterComboboxProps {
   placeholder?: string
   /** Si false, no ofrece "Todas las sucursales" (útil en formularios de alta). Default true. */
   allowAll?: boolean
+  disabled?: boolean
   triggerClassName?: string
 }
 
@@ -36,6 +37,7 @@ export function SucursalFilterCombobox({
   colorCenters,
   placeholder = "Sucursal",
   allowAll = true,
+  disabled = false,
   triggerClassName,
 }: SucursalFilterComboboxProps) {
   const [open, setOpen] = useState(false)
@@ -56,6 +58,7 @@ export function SucursalFilterCombobox({
           variant="outline"
           role="combobox"
           aria-expanded={open}
+          disabled={disabled}
           className={cn(
             "h-10 justify-between font-normal min-w-[200px]",
             !selected && "text-muted-foreground",

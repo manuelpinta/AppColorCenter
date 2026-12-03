@@ -41,7 +41,12 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 
   try {
     if (body.accion === "cerrar") {
-      await cerrarAuditoria(found.pool, found.auditoria.id, body.notas !== undefined ? { notas: body.notas } : {})
+      await cerrarAuditoria(
+        found.pool,
+        found.auditoria.id,
+        body.notas !== undefined ? { notas: body.notas } : {},
+        found.empresaId
+      )
     } else {
       await actualizarNotasAuditoria(found.pool, found.auditoria.id, body.notas ?? null)
     }
