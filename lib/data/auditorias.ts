@@ -20,6 +20,7 @@ import {
   type EstadoAuditoria,
   type EstadoEquipoEncontrado,
   type ResultadoAuditoriaItem,
+  type SemaforoAuditoria,
   type TipoEquipo,
   type UsoComputadora,
 } from "@/lib/types"
@@ -32,6 +33,9 @@ import { getSucursalesByEmpresa, getSucursalesByEmpresaConCerradas } from "./suc
 import { timed, withTimeout, getEmpresaQueryTimeoutMs } from "./timing"
 import { getCachedIf, cacheKeyForEmpresas, invalidateCachedList } from "./cache"
 import { withTransaction } from "./transaction"
+import { hasColumn } from "./schema-columns"
+import { calcularSemaforoCierre } from "@/lib/auditoria-semaforo"
+import { notificarCierreAuditoria } from "@/lib/auditoria-alertas"
 
 const AUDITORIAS_CACHE_KEY = "auditoriasAllBases"
 
@@ -152,13 +156,24 @@ type AuditoriaRow = {
   no_encontrados: unknown
   ajustes_pendientes: unknown
   encontrados_pendientes: unknown
+  semaforo: string | null
 }
 
-const AUDITORIA_SELECT = `
+function parseSemaforo(value: string | null, estado: string): SemaforoAuditoria | null {
+  if (value === "Completa" || value === "Diferencias" || value === "Seguimiento" || value === "Pendiente") {
+    return value
+  }
+  if (estado === "En curso") return "Pendiente"
+  return null
+}
+
+async function auditoriaSelectSql(pool: Pool): Promise<string> {
+  const semaforoSql = (await hasColumn(pool, "auditorias.semaforo")) ? "a.semaforo" : "NULL"
+  return `
   SELECT a.id, a.sucursal_id, a.auditor_id, NULLIF(TRIM(u.nombre), '') AS auditor_nombre,
          DATE_FORMAT(a.fecha_inicio, ${DATE_FMT}) AS fecha_inicio,
          DATE_FORMAT(a.fecha_cierre, ${DATE_FMT}) AS fecha_cierre,
-         a.estado, a.notas,
+         a.estado, ${semaforoSql} AS semaforo, a.notas,
          DATE_FORMAT(a.created_at, ${DATETIME_FMT}) AS created_at,
          DATE_FORMAT(a.updated_at, ${DATETIME_FMT}) AS updated_at,
          COALESCE(it.total_items, 0) AS total_items,
@@ -186,8 +201,10 @@ const AUDITORIA_SELECT = `
     FROM auditoria_equipos_encontrados WHERE estado = 'Pendiente' GROUP BY auditoria_id
   ) enc ON enc.auditoria_id = a.id
 `
+}
 
 function mapAuditoriaRow(row: AuditoriaRow): Auditoria {
+  const estado = (row.estado as EstadoAuditoria) ?? "En curso"
   return {
     id: String(row.id),
     sucursal_id: String(row.sucursal_id),
@@ -195,7 +212,8 @@ function mapAuditoriaRow(row: AuditoriaRow): Auditoria {
     auditor_nombre: row.auditor_nombre ?? null,
     fecha_inicio: row.fecha_inicio ?? "",
     fecha_cierre: row.fecha_cierre ?? null,
-    estado: (row.estado as EstadoAuditoria) ?? "En curso",
+    estado,
+    semaforo: parseSemaforo(row.semaforo, estado),
     notas: row.notas ?? null,
     created_at: row.created_at ?? "",
     updated_at: row.updated_at ?? "",
@@ -209,8 +227,9 @@ function mapAuditoriaRow(row: AuditoriaRow): Auditoria {
 }
 
 async function queryAuditorias(pool: Pool, where: string, params: unknown[] = []): Promise<Auditoria[]> {
+  const select = await auditoriaSelectSql(pool)
   const [rows] = await pool.query<Rows<AuditoriaRow>>(
-    `${AUDITORIA_SELECT} ${where} ORDER BY a.fecha_inicio DESC, a.id DESC`,
+    `${select} ${where} ORDER BY a.fecha_inicio DESC, a.id DESC`,
     params
   )
   return (Array.isArray(rows) ? rows : []).map(mapAuditoriaRow)
@@ -527,6 +546,7 @@ export async function getAuditoriaDetalle(pool: Pool, auditoriaId: string): Prom
 export type UltimaAuditoriaEquipo = {
   auditoria_id: string
   estado_auditoria: EstadoAuditoria
+  semaforo: SemaforoAuditoria | null
   fecha_inicio: string
   fecha_cierre: string | null
   resultado: ResultadoAuditoriaItem
@@ -664,6 +684,7 @@ export async function getUltimaAuditoriaByEquipoId(pool: Pool, equipoId: string)
       Rows<{
         auditoria_id: number
         estado: string
+        semaforo: string | null
         fecha_inicio: string
         fecha_cierre: string | null
         resultado: string
@@ -671,7 +692,9 @@ export async function getUltimaAuditoriaByEquipoId(pool: Pool, equipoId: string)
         revisado_at: string | null
       }>
     >(
-      `SELECT a.id AS auditoria_id, a.estado,
+      `SELECT a.id AS auditoria_id, a.estado, ${
+        (await hasColumn(pool, "auditorias.semaforo")) ? "a.semaforo" : "NULL"
+      } AS semaforo,
               DATE_FORMAT(a.fecha_inicio, ${DATE_FMT}) AS fecha_inicio,
               DATE_FORMAT(a.fecha_cierre, ${DATE_FMT}) AS fecha_cierre,
               it.resultado, it.datos_correctos,
@@ -690,6 +713,7 @@ export async function getUltimaAuditoriaByEquipoId(pool: Pool, equipoId: string)
   return {
     auditoria_id: String(row.auditoria_id),
     estado_auditoria: row.estado as EstadoAuditoria,
+    semaforo: parseSemaforo(row.semaforo, row.estado),
     fecha_inicio: row.fecha_inicio,
     fecha_cierre: row.fecha_cierre ?? null,
     resultado: row.resultado as ResultadoAuditoriaItem,
@@ -874,6 +898,84 @@ export async function getEncontradosPendientesAllBases(): Promise<AuditoriaEquip
   return data
 }
 
+/** Auditorías cerradas en amarillo o rojo. El semáforo vive en auditorias, sin tabla de avisos. */
+export async function getAuditoriasSeguimientoAllBases(): Promise<AuditoriaWithEmpresa[]> {
+  const ids = await getEmpresaIdsForDataLayer()
+  const { data } = await collectAllBases("getAuditoriasSeguimientoAllBases", ids, async (pool, empresaId) => {
+    if (!(await hasColumn(pool, "auditorias.semaforo"))) return []
+    const list = await queryAuditorias(pool, "WHERE a.semaforo IN ('Diferencias', 'Seguimiento')")
+    const nombres = await getSucursalNombres(empresaId, [...new Set(list.map((a) => a.sucursal_id))])
+    return list.map((a) => auditoriaWithEmpresa(empresaId, a, nombres))
+  })
+  return data
+}
+
+export type PendienteSeguimiento = {
+  auditoria_id: string
+  equipo_id: string | null
+  etiqueta: string
+  motivo: string
+}
+
+function etiquetaDesdePartes(partes: Array<string | null | undefined>, serie: string | null | undefined): string {
+  const nombre = partes.map((parte) => parte?.trim()).filter(Boolean).join(" · ")
+  const serieLimpia = serie?.trim()
+  if (nombre && serieLimpia) return `${nombre} · serie ${serieLimpia}`
+  return nombre || (serieLimpia ? `Serie ${serieLimpia}` : "Equipo sin datos")
+}
+
+function motivoDeItem(item: AuditoriaItem): string | null {
+  if (item.resultado === "No encontrado") return "No encontrado"
+  if (item.resultado === "Pendiente") return "Sin revisar"
+  if (item.incidencia_id) return "Con incidencia"
+  if (item.datos_correctos === false) return "Datos distintos"
+  return null
+}
+
+/** Equipos que explican un cierre en amarillo o rojo, por empresa. */
+export async function getPendientesSeguimientoAllBases(): Promise<PendienteSeguimiento[]> {
+  const ids = await getEmpresaIdsForDataLayer()
+  const { data } = await collectAllBases("getPendientesSeguimientoAllBases", ids, async (pool, empresaId) => {
+    if (!(await hasColumn(pool, "auditorias.semaforo"))) return []
+    const [items, encontrados] = await Promise.all([
+      queryItems(
+        pool,
+        `JOIN auditorias a ON a.id = it.auditoria_id
+         WHERE a.semaforo IN ('Diferencias', 'Seguimiento')
+           AND (it.resultado <> 'Encontrado' OR it.datos_correctos = 0 OR it.incidencia_id IS NOT NULL)`
+      ),
+      queryEncontrados(
+        pool,
+        "WHERE a.semaforo IN ('Diferencias', 'Seguimiento') AND enc.estado = 'Pendiente'"
+      ),
+    ])
+    const filas: PendienteSeguimiento[] = []
+    for (const item of items) {
+      const motivo = motivoDeItem(item)
+      if (!motivo) continue
+      filas.push({
+        auditoria_id: empId(empresaId, item.auditoria_id),
+        equipo_id: equipoCompId(empresaId, item.equipo_id, item.equipo?.sucursal_id),
+        etiqueta: etiquetaDesdePartes(
+          [item.equipo?.tipo_equipo, item.equipo?.marca, item.equipo?.modelo],
+          item.equipo?.numero_serie
+        ),
+        motivo,
+      })
+    }
+    for (const enc of encontrados) {
+      filas.push({
+        auditoria_id: empId(empresaId, enc.auditoria_id),
+        equipo_id: null,
+        etiqueta: etiquetaDesdePartes([enc.tipo_equipo, enc.marca, enc.modelo], enc.numero_serie),
+        motivo: "Sin registrar",
+      })
+    }
+    return filas
+  })
+  return data
+}
+
 // ---------------------------------------------------------------------
 // Escrituras
 // ---------------------------------------------------------------------
@@ -1002,6 +1104,27 @@ function textOrNull(value: string | null | undefined): string | null {
   return t === "" ? null : t
 }
 
+const MESES_FABRICACION = [
+  "Enero",
+  "Febrero",
+  "Marzo",
+  "Abril",
+  "Mayo",
+  "Junio",
+  "Julio",
+  "Agosto",
+  "Septiembre",
+  "Octubre",
+  "Noviembre",
+  "Diciembre",
+]
+
+function textoMesFabricacion(value: string | null): string | null {
+  if (value == null) return null
+  const month = Number(value)
+  return month >= 1 && month <= 12 ? MESES_FABRICACION[month - 1] : value
+}
+
 async function resolverValoresAjuste(
   pool: Pool,
   equipoId: string,
@@ -1085,6 +1208,35 @@ async function resolverValoresAjuste(
         throw new ClientError("El valor propuesto admite hasta 500 caracteres", 400, "valor_propuesto")
       }
       return { anterior, propuesto, anteriorTexto: anterior, propuestoTexto: propuesto }
+    }
+    case "anio_fabricacion": {
+      if (propuesto != null && !/^\d{4}$/.test(propuesto)) {
+        throw new ClientError("El año de fabricación debe ser un año entre 1950 y 2100", 400, "valor_propuesto")
+      }
+      const year = propuesto == null ? null : Number(propuesto)
+      if (year != null && (year < 1950 || year > 2100)) {
+        throw new ClientError("El año de fabricación debe ser un año entre 1950 y 2100", 400, "valor_propuesto")
+      }
+      const anterior = equipo.anio_fabricacion != null ? String(equipo.anio_fabricacion) : null
+      const propuestoNorm = year == null ? null : String(year)
+      return { anterior, propuesto: propuestoNorm, anteriorTexto: anterior, propuestoTexto: propuestoNorm }
+    }
+    case "mes_fabricacion": {
+      if (propuesto != null && !/^\d{1,2}$/.test(propuesto)) {
+        throw new ClientError("El mes de fabricación debe ser un mes del 1 al 12", 400, "valor_propuesto")
+      }
+      const month = propuesto == null ? null : Number(propuesto)
+      if (month != null && (month < 1 || month > 12)) {
+        throw new ClientError("El mes de fabricación debe ser un mes del 1 al 12", 400, "valor_propuesto")
+      }
+      const anterior = equipo.mes_fabricacion != null ? String(equipo.mes_fabricacion) : null
+      const propuestoNorm = month == null ? null : String(month)
+      return {
+        anterior,
+        propuesto: propuestoNorm,
+        anteriorTexto: textoMesFabricacion(anterior),
+        propuestoTexto: textoMesFabricacion(propuestoNorm),
+      }
     }
     case "marca_id":
     case "modelo_id": {
@@ -1187,7 +1339,7 @@ export async function proponerAjuste(
   return ajuste
 }
 
-async function aplicarAjuste(pool: Pool, ajuste: AuditoriaAjuste): Promise<void> {
+async function aplicarAjuste(pool: Pool, ajuste: AuditoriaAjuste, usuarioId: number | null): Promise<void> {
   const equipoId = ajuste.equipo_id
   const valor = ajuste.valor_propuesto
   switch (ajuste.campo) {
@@ -1268,6 +1420,18 @@ async function aplicarAjuste(pool: Pool, ajuste: AuditoriaAjuste): Promise<void>
       )
       return
     }
+    case "anio_fabricacion":
+      await actualizarEquipo(pool, equipoId, {
+        anio_fabricacion: valor == null || valor === "" ? null : Number(valor),
+        modificado_por_id: usuarioId,
+      })
+      return
+    case "mes_fabricacion":
+      await actualizarEquipo(pool, equipoId, {
+        mes_fabricacion: valor == null || valor === "" ? null : Number(valor),
+        modificado_por_id: usuarioId,
+      })
+      return
     default:
       throw new ClientError(`Campo no aplicable: ${ajuste.campo}`)
   }
@@ -1283,7 +1447,7 @@ export async function resolverAjuste(
   if (!ajuste) throw new ClientError("Ajuste no encontrado", 404)
   if (ajuste.estado !== "Pendiente") throw new ClientError(`El ajuste ya fue ${ajuste.estado.toLowerCase()}`, 409)
 
-  if (data.aprobar) await aplicarAjuste(pool, ajuste)
+  if (data.aprobar) await aplicarAjuste(pool, ajuste, data.usuarioId)
 
   const [result] = await pool.query(
     `UPDATE auditoria_ajustes
@@ -1403,18 +1567,79 @@ export async function actualizarEquipoEncontrado(
   return (await getEquipoEncontradoById(pool, enc.id)) ?? enc
 }
 
-/** Cierra la auditoría (fecha_cierre = hoy). Si se pasan notas, reemplazan las actuales. */
-export async function cerrarAuditoria(pool: Pool, auditoriaId: string, data: { notas?: string | null } = {}): Promise<Auditoria> {
+/** Cierra la auditoría (fecha_cierre = hoy), guarda el semáforo y avisa si no quedó verde. */
+export async function cerrarAuditoria(
+  pool: Pool,
+  auditoriaId: string,
+  data: { notas?: string | null } = {},
+  empresaId: string
+): Promise<Auditoria> {
   const auditoria = await requireAuditoriaEnCurso(pool, auditoriaId)
-  if (data.notas !== undefined) {
+  const [itemRows, encRows] = await Promise.all([
+    pool.query<Rows<{ resultado: string; datos_correctos: number | null; incidencia_id: number | null }>>(
+      "SELECT resultado, datos_correctos, incidencia_id FROM auditoria_items WHERE auditoria_id = ?",
+      [auditoria.id]
+    ),
+    pool.query<Rows<{ c: number }>>(
+      "SELECT COUNT(*) AS c FROM auditoria_equipos_encontrados WHERE auditoria_id = ? AND estado = 'Pendiente'",
+      [auditoria.id]
+    ),
+  ])
+  const items = (Array.isArray(itemRows[0]) ? itemRows[0] : []).map((row) => ({
+    resultado: row.resultado as ResultadoAuditoriaItem,
+    datos_correctos: row.datos_correctos == null ? null : Number(row.datos_correctos) === 1,
+    incidencia_id: row.incidencia_id != null ? String(row.incidencia_id) : null,
+  }))
+  const encontradosPendientes = Number((Array.isArray(encRows[0]) ? encRows[0][0] : undefined)?.c ?? 0)
+  const semaforo = calcularSemaforoCierre({ items, encontradosPendientes })
+  const sinRevisar = items.filter((item) => item.resultado === "Pendiente").length
+  const noEncontrados = items.filter((item) => item.resultado === "No encontrado").length
+  const conIncidencia = items.filter((item) => item.incidencia_id).length
+  const conDiferencia = items.filter((item) => item.datos_correctos === false).length
+  const partes = [
+    sinRevisar > 0 ? `${sinRevisar} sin revisar` : null,
+    noEncontrados > 0 ? `${noEncontrados} no encontrados` : null,
+    conIncidencia > 0 ? `${conIncidencia} con incidencia` : null,
+    encontradosPendientes > 0 ? `${encontradosPendientes} sin registrar` : null,
+    conDiferencia > 0 ? `${conDiferencia} con datos distintos` : null,
+  ].filter(Boolean)
+  const resumen = partes.length > 0 ? partes.join(", ") : "Inventario completo, sin incidencias."
+
+  const guardaSemaforo = await hasColumn(pool, "auditorias.semaforo")
+  if (data.notas !== undefined && guardaSemaforo) {
+    await pool.query(
+      "UPDATE auditorias SET estado = 'Cerrada', fecha_cierre = CURDATE(), semaforo = ?, notas = ? WHERE id = ?",
+      [semaforo, data.notas, auditoria.id]
+    )
+  } else if (data.notas !== undefined) {
     await pool.query("UPDATE auditorias SET estado = 'Cerrada', fecha_cierre = CURDATE(), notas = ? WHERE id = ?", [
       data.notas,
       auditoria.id,
     ])
+  } else if (guardaSemaforo) {
+    await pool.query(
+      "UPDATE auditorias SET estado = 'Cerrada', fecha_cierre = CURDATE(), semaforo = ? WHERE id = ?",
+      [semaforo, auditoria.id]
+    )
   } else {
     await pool.query("UPDATE auditorias SET estado = 'Cerrada', fecha_cierre = CURDATE() WHERE id = ?", [auditoria.id])
   }
   invalidateAuditorias()
+
+  try {
+    const nombres = await getSucursalNombres(empresaId as EmpresaId, [auditoria.sucursal_id])
+    await notificarCierreAuditoria({
+      pool,
+      empresaId,
+      auditoriaId: auditoria.id,
+      sucursalNombre: nombres.get(auditoria.sucursal_id) ?? null,
+      semaforo,
+      resumen,
+    })
+  } catch (err) {
+    console.error("[auditorias] No se pudo notificar el cierre", err)
+  }
+
   return requireAuditoria(pool, auditoria.id)
 }
 

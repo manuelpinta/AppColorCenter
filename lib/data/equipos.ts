@@ -36,6 +36,10 @@ type EquipoRow = {
   documentos_url: string | null
   notas: string | null
   uso_computadora: string | null
+  anio_fabricacion: number | null
+  mes_fabricacion: number | null
+  modificado_por_id: number | null
+  modificado_por_nombre: string | null
   created_at: unknown
   updated_at: unknown
 }
@@ -59,6 +63,9 @@ type EquipoInput = {
   ultima_calibracion?: string | null
   proxima_revision?: string | null
   notas?: string | null
+  anio_fabricacion?: number | null
+  mes_fabricacion?: number | null
+  modificado_por_id?: number | null
   equipo_ups_id?: number | null
   equipo_regulador_id?: number | null
   equipo_impresora_id?: number | null
@@ -115,8 +122,19 @@ async function ensureMarcaTipo(pool: Pool, marcaId: number, tipoEquipoId: number
   }
 }
 
-async function getEquipoSchemaCaps(pool: Pool): Promise<{ numeroContrato: boolean }> {
-  return { numeroContrato: await hasColumn(pool, "equipos.numero_contrato") }
+async function getEquipoSchemaCaps(pool: Pool): Promise<{
+  numeroContrato: boolean
+  anioFabricacion: boolean
+  mesFabricacion: boolean
+  modificadoPor: boolean
+}> {
+  const [numeroContrato, anioFabricacion, mesFabricacion, modificadoPor] = await Promise.all([
+    hasColumn(pool, "equipos.numero_contrato"),
+    hasColumn(pool, "equipos.anio_fabricacion"),
+    hasColumn(pool, "equipos.mes_fabricacion"),
+    hasColumn(pool, "equipos.modificado_por_id"),
+  ])
+  return { numeroContrato, anioFabricacion, mesFabricacion, modificadoPor }
 }
 
 function mapEquipoUsoComputadora(
@@ -150,6 +168,10 @@ function mapEquipoRow(row: EquipoRow, usoColumn: boolean): Equipo {
     documentos_url: row.documentos_url ?? null,
     notas: row.notas ?? null,
     uso_computadora: mapEquipoUsoComputadora(row.tipo_equipo, row.uso_computadora, usoColumn),
+    anio_fabricacion: row.anio_fabricacion != null ? Number(row.anio_fabricacion) : null,
+    mes_fabricacion: row.mes_fabricacion != null ? Number(row.mes_fabricacion) : null,
+    modificado_por_id: row.modificado_por_id != null ? String(row.modificado_por_id) : null,
+    modificado_por_nombre: row.modificado_por_nombre ?? null,
     created_at: row.created_at != null ? String(row.created_at) : "",
     updated_at: row.updated_at != null ? String(row.updated_at) : "",
   }
@@ -160,9 +182,18 @@ async function buildEquipoSelect(pool: Pool): Promise<{ sql: string; usoColumn: 
   const compCaps = await getComputadoraSchemaCapabilities(pool)
   const numeroContratoSql = caps.numeroContrato ? "e.numero_contrato" : "NULL"
   const usoSql = compCaps.usoColumn ? "ec.uso" : "NULL"
+  const anioSql = caps.anioFabricacion ? "e.anio_fabricacion" : "NULL"
+  const mesSql = caps.mesFabricacion ? "e.mes_fabricacion" : "NULL"
+  const modificadoIdSql = caps.modificadoPor ? "e.modificado_por_id" : "NULL"
+  const modificadoNombreSql = caps.modificadoPor
+    ? "COALESCE(NULLIF(TRIM(um.nombre), ''), NULLIF(TRIM(um.email), ''))"
+    : "NULL"
+  const modificadoJoin = caps.modificadoPor ? "LEFT JOIN usuarios um ON um.id = e.modificado_por_id" : ""
   const sql = `
   SELECT e.id, e.sucursal_id, e.numero_serie, e.fecha_compra, e.fecha_vencimiento_arrendamiento,
          ${numeroContratoSql} AS numero_contrato, e.ultima_calibracion, e.proxima_revision, e.codigo_qr, e.foto_url, e.documentos_url, e.notas,
+         ${anioSql} AS anio_fabricacion, ${mesSql} AS mes_fabricacion,
+         ${modificadoIdSql} AS modificado_por_id, ${modificadoNombreSql} AS modificado_por_nombre,
          e.created_at, e.updated_at,
          te.nombre AS tipo_equipo, m.nombre AS marca, mo.nombre AS modelo,
          tp.nombre AS tipo_propiedad, a.nombre AS arrendador, ee.nombre AS estado,
@@ -175,6 +206,7 @@ async function buildEquipoSelect(pool: Pool): Promise<{ sql: string; usoColumn: 
   LEFT JOIN arrendadores a ON a.id = e.arrendador_id
   JOIN cat_estados_equipo ee ON ee.id = e.estado_id
   LEFT JOIN equipo_computadora ec ON ec.equipo_id = e.id
+  ${modificadoJoin}
 `
   return { sql, usoColumn: compCaps.usoColumn }
 }
@@ -310,11 +342,24 @@ export async function actualizarEquipo(
     updates.push("fecha_compra = ?")
     values.push(data.fecha_compra || null)
   }
+  const caps = await getEquipoSchemaCaps(pool)
+  if (data.anio_fabricacion !== undefined && caps.anioFabricacion) {
+    updates.push("anio_fabricacion = ?")
+    values.push(data.anio_fabricacion ?? null)
+  }
+  if (data.mes_fabricacion !== undefined && caps.mesFabricacion) {
+    updates.push("mes_fabricacion = ?")
+    values.push(data.mes_fabricacion ?? null)
+  }
+  if (data.modificado_por_id != null && data.modificado_por_id > 0 && caps.modificadoPor) {
+    updates.push("modificado_por_id = ?")
+    values.push(data.modificado_por_id)
+  }
   if (data.fecha_vencimiento_arrendamiento !== undefined) {
     updates.push("fecha_vencimiento_arrendamiento = ?")
     values.push(data.fecha_vencimiento_arrendamiento || null)
   }
-  if (data.numero_contrato !== undefined && (await getEquipoSchemaCaps(pool)).numeroContrato) {
+  if (data.numero_contrato !== undefined && caps.numeroContrato) {
     updates.push("numero_contrato = ?")
     values.push(data.numero_contrato || null)
   }
@@ -454,18 +499,34 @@ export async function crearEquipo(
 
   const caps = await getEquipoSchemaCaps(pool)
   const numeroContratoValue = data.tipo_propiedad === "Arrendado" ? data.numero_contrato || null : null
+  const extraCols: string[] = []
+  const extraVals: unknown[] = []
+  if (caps.anioFabricacion) {
+    extraCols.push("anio_fabricacion")
+    extraVals.push(data.anio_fabricacion ?? null)
+  }
+  if (caps.mesFabricacion) {
+    extraCols.push("mes_fabricacion")
+    extraVals.push(data.mes_fabricacion ?? null)
+  }
+  if (caps.modificadoPor && data.modificado_por_id != null && data.modificado_por_id > 0) {
+    extraCols.push("modificado_por_id")
+    extraVals.push(data.modificado_por_id)
+  }
+  const extraColSql = extraCols.length > 0 ? `, ${extraCols.join(", ")}` : ""
+  const extraPh = extraVals.length > 0 ? `, ${extraVals.map(() => "?").join(", ")}` : ""
   const [result] = await pool.query<{ insertId: number }>(
     caps.numeroContrato
       ? `INSERT INTO equipos (
       sucursal_id, tipo_equipo_id, marca_id, modelo_id, numero_serie, fecha_compra,
       tipo_propiedad_id, arrendador_id, fecha_vencimiento_arrendamiento, numero_contrato, estado_id,
-      ultima_calibracion, proxima_revision, notas, equipo_ups_id, equipo_regulador_id, equipo_impresora_id
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ultima_calibracion, proxima_revision, notas, equipo_ups_id, equipo_regulador_id, equipo_impresora_id${extraColSql}
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${extraPh})`
       : `INSERT INTO equipos (
       sucursal_id, tipo_equipo_id, marca_id, modelo_id, numero_serie, fecha_compra,
       tipo_propiedad_id, arrendador_id, fecha_vencimiento_arrendamiento, estado_id,
-      ultima_calibracion, proxima_revision, notas, equipo_ups_id, equipo_regulador_id, equipo_impresora_id
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ultima_calibracion, proxima_revision, notas, equipo_ups_id, equipo_regulador_id, equipo_impresora_id${extraColSql}
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${extraPh})`,
     caps.numeroContrato
       ? [
       Number(data.color_center_id),
@@ -485,6 +546,7 @@ export async function crearEquipo(
       data.equipo_ups_id ?? null,
       data.equipo_regulador_id ?? null,
       data.equipo_impresora_id ?? null,
+      ...extraVals,
     ]
       : [
       Number(data.color_center_id),
@@ -503,6 +565,7 @@ export async function crearEquipo(
       data.equipo_ups_id ?? null,
       data.equipo_regulador_id ?? null,
       data.equipo_impresora_id ?? null,
+      ...extraVals,
     ]
   )
   const insertId = (result as unknown as { insertId: number }).insertId

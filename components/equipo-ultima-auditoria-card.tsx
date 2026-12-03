@@ -3,7 +3,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button"
 import { ClipboardCheck, ExternalLink } from "lucide-react"
 import type { UltimaAuditoriaEquipo } from "@/lib/data"
-import { AuditoriaEstadoBadge, AuditoriaResultadoBadge } from "@/components/auditoria-badges"
+import { AuditoriaEstadoBadge, AuditoriaResultadoBadge, SemaforoAuditoriaBadge } from "@/components/auditoria-badges"
 
 interface EquipoUltimaAuditoriaCardProps {
   empresaId: string
@@ -64,6 +64,7 @@ export function EquipoUltimaAuditoriaCard({ empresaId, ultima }: EquipoUltimaAud
         <div className="flex flex-wrap items-center gap-2">
           <AuditoriaResultadoBadge resultado={ultima.resultado} datos_correctos={ultima.datos_correctos} />
           <AuditoriaEstadoBadge estado={ultima.estado_auditoria} />
+          <SemaforoAuditoriaBadge semaforo={ultima.semaforo} estado={ultima.estado_auditoria} />
         </div>
         <Link href={auditoriaHref}>
           <Button variant="outline" size="sm" className="min-h-[40px] touch-manipulation">

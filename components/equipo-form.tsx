@@ -151,6 +151,8 @@ export function EquipoForm({
     modelo_id: auditoriaPrefill?.modelo_id || "",
     numero_serie: equipo?.numero_serie || auditoriaPrefill?.numero_serie || "",
     fecha_compra: equipo?.fecha_compra || "",
+    anio_fabricacion: equipo?.anio_fabricacion != null ? String(equipo.anio_fabricacion) : "",
+    mes_fabricacion: equipo?.mes_fabricacion != null ? String(equipo.mes_fabricacion) : "",
     tipo_propiedad: (equipo?.tipo_propiedad ?? "Propio") as "Propio" | "Arrendado",
     arrendador_id: "",
     fecha_vencimiento_arrendamiento: equipo?.fecha_vencimiento_arrendamiento ?? "",
@@ -361,6 +363,8 @@ export function EquipoForm({
         const body: Record<string, unknown> = isRestrictedEdit
           ? {
               fecha_compra: formData.fecha_compra || null,
+              anio_fabricacion: formData.anio_fabricacion ? Number(formData.anio_fabricacion) : null,
+              mes_fabricacion: formData.mes_fabricacion ? Number(formData.mes_fabricacion) : null,
               ...leasingPayload,
             }
           : {
@@ -370,7 +374,9 @@ export function EquipoForm({
               ...(formData.marca_id ? { marca_id: Number(formData.marca_id) } : {}),
               ...(formData.modelo_id ? { modelo_id: Number(formData.modelo_id) } : {}),
               numero_serie: formData.numero_serie || null,
-              fecha_compra: isComputo ? null : formData.fecha_compra || null,
+              fecha_compra: formData.fecha_compra || null,
+              anio_fabricacion: formData.anio_fabricacion ? Number(formData.anio_fabricacion) : null,
+              mes_fabricacion: formData.mes_fabricacion ? Number(formData.mes_fabricacion) : null,
               ...(showLeasing ? leasingPayload : {}),
               estado: formData.estado,
               ultima_calibracion: isComputo ? null : formData.ultima_calibracion || null,
@@ -412,7 +418,9 @@ export function EquipoForm({
         marca_id: Number(formData.marca_id),
         modelo_id: Number(formData.modelo_id),
         numero_serie: formData.numero_serie || null,
-        fecha_compra: isComputo ? null : formData.fecha_compra || null,
+        fecha_compra: formData.fecha_compra || null,
+        anio_fabricacion: formData.anio_fabricacion ? Number(formData.anio_fabricacion) : null,
+        mes_fabricacion: formData.mes_fabricacion ? Number(formData.mes_fabricacion) : null,
         ...(showLeasing
           ? leasingPayload
           : { tipo_propiedad: "Propio", arrendador: null, fecha_vencimiento_arrendamiento: null, numero_contrato: null }),
@@ -673,19 +681,59 @@ export function EquipoForm({
               disabled={isRestrictedEdit}
             />
           </div>
-          {/* Fecha compra, Propiedad: no se usan para Equipo de Computo */}
-          {formData.tipo_equipo !== "Equipo de Computo" && (
-            <>
-              <div className="space-y-2">
-                <Label htmlFor="fecha_compra">Fecha de Compra</Label>
-                <Input
-                  id="fecha_compra"
-                  type="date"
-                  value={formData.fecha_compra}
-                  onChange={(e) => setFormData({ ...formData, fecha_compra: e.target.value })}
-                />
-              </div>
-              {showLeasing && (
+          <div className="space-y-2">
+            <Label htmlFor="fecha_compra">Fecha de Compra</Label>
+            <Input
+              id="fecha_compra"
+              type="date"
+              value={formData.fecha_compra}
+              onChange={(e) => setFormData({ ...formData, fecha_compra: e.target.value })}
+            />
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="anio_fabricacion">Año de fabricación</Label>
+              <Input
+                id="anio_fabricacion"
+                type="number"
+                min={1950}
+                max={2100}
+                inputMode="numeric"
+                value={formData.anio_fabricacion}
+                onChange={(e) => setFormData({ ...formData, anio_fabricacion: e.target.value })}
+                placeholder="Ej: 2019"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="mes_fabricacion">Mes de fabricación</Label>
+              <Select
+                value={formData.mes_fabricacion || "none"}
+                onValueChange={(value) =>
+                  setFormData({ ...formData, mes_fabricacion: value === "none" ? "" : value })
+                }
+              >
+                <SelectTrigger id="mes_fabricacion">
+                  <SelectValue placeholder="Opcional" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Sin mes</SelectItem>
+                  <SelectItem value="1">Enero</SelectItem>
+                  <SelectItem value="2">Febrero</SelectItem>
+                  <SelectItem value="3">Marzo</SelectItem>
+                  <SelectItem value="4">Abril</SelectItem>
+                  <SelectItem value="5">Mayo</SelectItem>
+                  <SelectItem value="6">Junio</SelectItem>
+                  <SelectItem value="7">Julio</SelectItem>
+                  <SelectItem value="8">Agosto</SelectItem>
+                  <SelectItem value="9">Septiembre</SelectItem>
+                  <SelectItem value="10">Octubre</SelectItem>
+                  <SelectItem value="11">Noviembre</SelectItem>
+                  <SelectItem value="12">Diciembre</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          {formData.tipo_equipo !== "Equipo de Computo" && showLeasing && (
                 <div className="space-y-4">
                   <div className="space-y-2">
                     <Label htmlFor="tipo_propiedad">Propiedad del equipo</Label>
@@ -748,8 +796,6 @@ export function EquipoForm({
                     </>
                   )}
                 </div>
-              )}
-            </>
           )}
 
           {/* Estado */}

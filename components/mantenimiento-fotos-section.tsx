@@ -6,7 +6,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Camera, Loader2, Plus, Trash2, Upload } from "lucide-react"
+import { Badge } from "@/components/ui/badge"
+import { Checkbox } from "@/components/ui/checkbox"
+import { Camera, FileText, Loader2, Plus, Trash2, Upload } from "lucide-react"
 import { EquipoFotoImage } from "@/components/equipo-foto-image"
 import type { FotoMantenimiento } from "@/lib/types"
 
@@ -23,8 +25,10 @@ export function MantenimientoFotosSection({ mantenimientoId, fotos: initialFotos
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [fechaFoto, setFechaFoto] = useState(new Date().toISOString().slice(0, 10))
   const [descripcion, setDescripcion] = useState("")
+  const [esHojaServicio, setEsHojaServicio] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [markingId, setMarkingId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -66,6 +70,7 @@ export function MantenimientoFotosSection({ mantenimientoId, fotos: initialFotos
       form.append("file", selectedFile)
       form.append("fecha_foto", fechaFoto)
       if (descripcion.trim()) form.append("descripcion", descripcion.trim())
+      if (esHojaServicio) form.append("es_hoja_servicio", "1")
 
       const res = await fetch(`/api/mantenimientos/${encodeURIComponent(mantenimientoId)}/fotos`, {
         method: "POST",
@@ -76,15 +81,53 @@ export function MantenimientoFotosSection({ mantenimientoId, fotos: initialFotos
         setError(data.error ?? "Error al subir imagen")
         return
       }
-      setFotos((prev) => [data.foto, ...prev])
+      setFotos((prev) => {
+        const added = data.foto as FotoMantenimiento
+        if (added.es_hoja_servicio) {
+          return [added, ...prev.map((f) => ({ ...f, es_hoja_servicio: false }))]
+        }
+        return [added, ...prev]
+      })
       setShowForm(false)
       setDescripcion("")
+      setEsHojaServicio(false)
       clearFile()
       router.refresh()
     } catch {
       setError("Error de conexión.")
     } finally {
       setIsSubmitting(false)
+    }
+  }
+
+  const handleMarcarHoja = async (fotoId: string) => {
+    setMarkingId(fotoId)
+    setError(null)
+    try {
+      const res = await fetch(
+        `/api/mantenimientos/${encodeURIComponent(mantenimientoId)}/fotos/${encodeURIComponent(fotoId)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ es_hoja_servicio: true }),
+        }
+      )
+      const data = await res.json()
+      if (!res.ok) {
+        setError(data.error ?? "No se pudo marcar la hoja de servicio")
+        return
+      }
+      setFotos((prev) =>
+        prev.map((f) => ({
+          ...f,
+          es_hoja_servicio: f.id === fotoId ? true : false,
+        }))
+      )
+      router.refresh()
+    } catch {
+      setError("Error de conexión.")
+    } finally {
+      setMarkingId(null)
     }
   }
 
@@ -129,6 +172,13 @@ export function MantenimientoFotosSection({ mantenimientoId, fotos: initialFotos
                   alt={foto.descripcion ?? `Foto ${foto.fecha_foto}`}
                   className="w-full h-full object-cover"
                 />
+                <div className="absolute top-2 left-2 flex flex-wrap gap-1">
+                  {foto.es_hoja_servicio && (
+                    <Badge variant="secondary" className="text-[10px] px-1.5 py-0 shadow-sm">
+                      Hoja de servicio
+                    </Badge>
+                  )}
+                </div>
                 <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/70 to-transparent p-3">
                   <p className="text-white text-sm font-medium">
                     {new Date(foto.fecha_foto).toLocaleDateString("es-ES")}
@@ -153,6 +203,25 @@ export function MantenimientoFotosSection({ mantenimientoId, fotos: initialFotos
                   </Button>
                 )}
               </div>
+              {canWrite && !foto.es_hoja_servicio && (
+                <div className="p-2 border-t bg-background">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="w-full h-8 text-xs gap-1.5"
+                    disabled={markingId === foto.id}
+                    onClick={() => handleMarcarHoja(foto.id)}
+                  >
+                    {markingId === foto.id ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <FileText className="h-3.5 w-3.5" />
+                    )}
+                    Marcar como hoja de servicio
+                  </Button>
+                </div>
+              )}
             </div>
           ))}
         </div>
@@ -182,13 +251,23 @@ export function MantenimientoFotosSection({ mantenimientoId, fotos: initialFotos
                   placeholder="Ej: Antes del cambio de pieza"
                 />
               </div>
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="mant-foto-hoja"
+                  checked={esHojaServicio}
+                  onCheckedChange={(v) => setEsHojaServicio(v === true)}
+                />
+                <Label htmlFor="mant-foto-hoja" className="font-normal cursor-pointer">
+                  Esta foto es la hoja de servicio
+                </Label>
+              </div>
               {error && <p className="text-sm text-destructive">{error}</p>}
               <div className="flex gap-2">
                 <Button type="submit" disabled={isSubmitting || !selectedFile}>
                   {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Upload className="h-4 w-4 mr-2" />}
                   Subir foto
                 </Button>
-                <Button type="button" variant="outline" onClick={() => { setShowForm(false); setError(null); clearFile() }}>
+                <Button type="button" variant="outline" onClick={() => { setShowForm(false); setError(null); setEsHojaServicio(false); clearFile() }}>
                   Cancelar
                 </Button>
               </div>

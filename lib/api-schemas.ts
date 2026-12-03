@@ -35,6 +35,36 @@ const nullableDate = z.union([z.string(), z.null()]).transform((value, ctx) => {
 
 const optionalDate = nullableDate.optional()
 
+/** Año 1950-2100, o null si viene vacío. */
+const optionalYear = z
+  .union([z.number(), z.string(), z.null()])
+  .optional()
+  .transform((value, ctx) => {
+    if (value === undefined) return undefined
+    if (value == null || value === "") return null
+    const year = typeof value === "number" ? value : Number(String(value).trim())
+    if (!Number.isInteger(year) || year < 1950 || year > 2100) {
+      issue(ctx, "Año de fabricación inválido")
+      return z.NEVER
+    }
+    return year
+  })
+
+/** Mes 1-12, o null si viene vacío. */
+const optionalMonth = z
+  .union([z.number(), z.string(), z.null()])
+  .optional()
+  .transform((value, ctx) => {
+    if (value === undefined) return undefined
+    if (value == null || value === "") return null
+    const month = typeof value === "number" ? value : Number(String(value).trim())
+    if (!Number.isInteger(month) || month < 1 || month > 12) {
+      issue(ctx, "Mes de fabricación inválido")
+      return z.NEVER
+    }
+    return month
+  })
+
 function enumField<const T extends readonly [string, ...string[]]>(values: T, message: string) {
   return z.enum(values, { errorMap: () => ({ message }) })
 }
@@ -190,6 +220,8 @@ const equipoBaseFields = {
   modelo_id: optionalPositiveInt("modelo_id inválido"),
   numero_serie: optionalNullableText,
   fecha_compra: optionalDate,
+  anio_fabricacion: optionalYear,
+  mes_fabricacion: optionalMonth,
   tipo_propiedad: tipoPropiedadEnum,
   arrendador: optionalNullableText,
   fecha_vencimiento_arrendamiento: optionalDate,
@@ -230,6 +262,8 @@ export const equipoPatchSchema = z.object({
   modelo_id: optionalPositiveInt("modelo_id inválido"),
   numero_serie: optionalNullableText,
   fecha_compra: optionalDate,
+  anio_fabricacion: optionalYear,
+  mes_fabricacion: optionalMonth,
   tipo_propiedad: tipoPropiedadEnum.optional(),
   arrendador: optionalNullableText,
   fecha_vencimiento_arrendamiento: optionalDate,
@@ -455,6 +489,8 @@ const campoAjustableEnum = enumField(
     "graficos",
     "windows_version",
     "so_64bits",
+    "anio_fabricacion",
+    "mes_fabricacion",
   ],
   "campo no ajustable"
 )

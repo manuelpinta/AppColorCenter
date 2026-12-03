@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
+import { auth0 } from "@/lib/auth0"
 import { getPool, isEmpresaAllowedForRequest } from "@/lib/db"
-import { crearEquipo, buildEquipoCompositeId, actualizarComputadora } from "@/lib/data"
+import { crearEquipo, buildEquipoCompositeId, actualizarComputadora, getOrCreateUsuarioFromAuth0 } from "@/lib/data"
 import type { EmpresaId } from "@/lib/db"
 import { userCanEditNormatividadFields, userCanWrite } from "@/lib/auth-roles"
 import { apiError } from "@/lib/api-error"
@@ -38,6 +39,12 @@ export async function POST(request: NextRequest) {
 
   try {
     const pool = await getPool(empresaId)
+    const session = await auth0.getSession()
+    const modificadoPorId = await getOrCreateUsuarioFromAuth0(pool, {
+      sub: session?.user?.sub ?? null,
+      name: session?.user?.name ?? null,
+      email: session?.user?.email ?? null,
+    })
     const equipo = await crearEquipo(pool, {
       color_center_id: sucursalIdNum,
       tipo_equipo: data.tipo_equipo,
@@ -48,6 +55,9 @@ export async function POST(request: NextRequest) {
       modelo_id: data.modelo_id,
       numero_serie: data.numero_serie ?? null,
       fecha_compra: data.fecha_compra ?? null,
+      anio_fabricacion: data.anio_fabricacion ?? null,
+      mes_fabricacion: data.mes_fabricacion ?? null,
+      modificado_por_id: modificadoPorId,
       tipo_propiedad: tipoPropiedad,
       arrendador,
       fecha_vencimiento_arrendamiento: fechaVencimiento,

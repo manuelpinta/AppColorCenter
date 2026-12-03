@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
+import { auth0 } from "@/lib/auth0"
 import { getPool, isEmpresaAllowedForRequest } from "@/lib/db"
-import { actualizarEquipo, actualizarComputadora } from "@/lib/data"
+import { actualizarEquipo, actualizarComputadora, getOrCreateUsuarioFromAuth0 } from "@/lib/data"
 import type { Equipo } from "@/lib/types"
 import { userCanEditNormatividadFields, userCanWrite } from "@/lib/auth-roles"
 import { apiError } from "@/lib/api-error"
@@ -16,6 +17,8 @@ const equipoAllowed = [
   "modelo_id",
   "numero_serie",
   "fecha_compra",
+  "anio_fabricacion",
+  "mes_fabricacion",
   "tipo_propiedad",
   "arrendador",
   "fecha_vencimiento_arrendamiento",
@@ -39,6 +42,8 @@ const leasingFields = [
 
 const normatividadAllowed = [
   "fecha_compra",
+  "anio_fabricacion",
+  "mes_fabricacion",
   ...leasingFields,
 ] as const satisfies readonly (keyof EquipoPatchInput)[]
 
@@ -80,7 +85,16 @@ export async function PATCH(
 
   try {
     const pool = await getPool(body.empresa_id)
-    const equipo = await actualizarEquipo(pool, urlId.numericId, data as Partial<Omit<Equipo, "id" | "created_at">>)
+    const session = await auth0.getSession()
+    const modificadoPorId = await getOrCreateUsuarioFromAuth0(pool, {
+      sub: session?.user?.sub ?? null,
+      name: session?.user?.name ?? null,
+      email: session?.user?.email ?? null,
+    })
+    const equipo = await actualizarEquipo(pool, urlId.numericId, {
+      ...(data as Partial<Omit<Equipo, "id" | "created_at" | "modificado_por_id">>),
+      modificado_por_id: modificadoPorId,
+    })
     if (canWrite && equipo.tipo_equipo === "Equipo de Computo" && body.computadora) {
       await actualizarComputadora(pool, urlId.numericId, body.computadora)
     }

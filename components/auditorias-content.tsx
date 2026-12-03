@@ -20,6 +20,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { SucursalFilterCombobox } from "@/components/sucursal-filter-combobox"
 import { ClipboardCheck, Loader2, ChevronRight, Settings2 } from "lucide-react"
 import type { AuditoriaWithEmpresa, ColorCenter, EstadoAuditoria } from "@/lib/types"
+import { SemaforoAuditoriaBadge } from "@/components/auditoria-badges"
 import { parseId, buildSucursalCompositeId } from "@/lib/data/ids"
 import { APP_EMPRESAS } from "@/lib/data/empresas"
 import type { EmpresaId } from "@/lib/empresas-config"
@@ -40,6 +41,24 @@ function estadoBadge(estado: EstadoAuditoria) {
   return <Badge className="bg-slate-100 text-slate-700 border-slate-200">Cerrada</Badge>
 }
 
+type VistaAuditoria = "todas" | "en_curso" | "seguimiento" | "diferencias" | "completa"
+
+const VISTAS: Array<{ id: VistaAuditoria; label: string; activeClass: string }> = [
+  { id: "en_curso", label: "En curso", activeClass: "border-blue-300 bg-blue-50 text-blue-800" },
+  { id: "seguimiento", label: "Rojo", activeClass: "border-rose-300 bg-rose-50 text-rose-800" },
+  { id: "diferencias", label: "Amarillo", activeClass: "border-amber-300 bg-amber-50 text-amber-900" },
+  { id: "completa", label: "Verde", activeClass: "border-emerald-300 bg-emerald-50 text-emerald-800" },
+  { id: "todas", label: "Todas", activeClass: "border-primary bg-primary text-primary-foreground" },
+]
+
+function vistaDe(auditoria: AuditoriaWithEmpresa): Exclude<VistaAuditoria, "todas"> | null {
+  if (auditoria.estado === "En curso") return "en_curso"
+  if (auditoria.semaforo === "Seguimiento") return "seguimiento"
+  if (auditoria.semaforo === "Diferencias") return "diferencias"
+  if (auditoria.semaforo === "Completa") return "completa"
+  return null
+}
+
 function matchesSucursal(a: AuditoriaWithEmpresa, filterValue: string): boolean {
   if (filterValue === "all") return true
   const parsed = parseId(filterValue, "sucursal")
@@ -56,7 +75,7 @@ export function AuditoriasContent({
   roles = [],
 }: AuditoriasContentProps) {
   const router = useRouter()
-  const [estadoFilter, setEstadoFilter] = useState<"all" | EstadoAuditoria>("all")
+  const [vista, setVista] = useState<VistaAuditoria>("todas")
   const [empresaFilter, setEmpresaFilter] = useState("all")
   const [regionFilter, setRegionFilter] = useState("all")
   const [sucursalFilter, setSucursalFilter] = useState("all")
@@ -99,8 +118,8 @@ export function AuditoriasContent({
     return colorCenters.filter((c) => {
       if (c.cerrada) return false
       if (!createEmpresa || c.empresa_id !== createEmpresa) return false
-      if (!createRegion) return false
-      return (c.region?.trim() || "(Sin zona)") === createRegion
+      if (createRegion && (c.region?.trim() || "(Sin zona)") !== createRegion) return false
+      return true
     })
   }, [colorCenters, createEmpresa, createRegion])
 
@@ -126,9 +145,8 @@ export function AuditoriasContent({
     return map
   }, [colorCenters])
 
-  const filtered = useMemo(() => {
+  const porUbicacion = useMemo(() => {
     return auditorias.filter((a) => {
-      if (estadoFilter !== "all" && a.estado !== estadoFilter) return false
       if (empresaFilter !== "all" && a.empresa_id !== empresaFilter) return false
       if (!matchesSucursal(a, sucursalFilter)) return false
       if (regionFilter !== "all") {
@@ -139,7 +157,27 @@ export function AuditoriasContent({
       }
       return true
     })
-  }, [auditorias, estadoFilter, empresaFilter, sucursalFilter, regionFilter, sucursalNombreByKey])
+  }, [auditorias, empresaFilter, sucursalFilter, regionFilter, sucursalNombreByKey])
+
+  const conteoVistas = useMemo(() => {
+    const conteo: Record<VistaAuditoria, number> = {
+      todas: porUbicacion.length,
+      en_curso: 0,
+      seguimiento: 0,
+      diferencias: 0,
+      completa: 0,
+    }
+    for (const auditoria of porUbicacion) {
+      const clave = vistaDe(auditoria)
+      if (clave) conteo[clave] += 1
+    }
+    return conteo
+  }, [porUbicacion])
+
+  const filtered = useMemo(() => {
+    if (vista === "todas") return porUbicacion
+    return porUbicacion.filter((auditoria) => vistaDe(auditoria) === vista)
+  }, [porUbicacion, vista])
 
   const openCreate = () => {
     setCreateEmpresa(empresasDisponibles[0]?.id ?? "")
@@ -154,10 +192,6 @@ export function AuditoriasContent({
     setCreateError(null)
     if (!createEmpresa) {
       setCreateError("Selecciona la empresa.")
-      return
-    }
-    if (!createRegion) {
-      setCreateError("Selecciona la zona.")
       return
     }
     if (!createSucursal || createSucursal === "all") {
@@ -256,23 +290,28 @@ export function AuditoriasContent({
             </div>
           </div>
 
+          <div className="flex gap-2 overflow-x-auto pb-1" role="tablist" aria-label="Semáforo de auditorías">
+            {VISTAS.map((item) => {
+              const selected = vista === item.id
+              return (
+                <Button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  size="sm"
+                  variant={selected ? "outline" : "ghost"}
+                  className={`min-h-11 shrink-0 ${selected ? item.activeClass : ""}`}
+                  onClick={() => setVista(item.id)}
+                >
+                  {item.label}
+                  <span className="ml-1.5 text-xs tabular-nums opacity-80">{conteoVistas[item.id]}</span>
+                </Button>
+              )
+            })}
+          </div>
+
           <div className="flex flex-col sm:flex-row flex-wrap gap-3">
-            <Select
-              value={estadoFilter}
-              onValueChange={(v) => setEstadoFilter(v as "all" | EstadoAuditoria)}
-            >
-              <SelectTrigger
-                aria-label="Estado"
-                className="w-full sm:w-auto sm:min-w-[140px] h-10 min-h-[44px] sm:min-h-0"
-              >
-                <SelectValue placeholder="Estado" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Estado: Todas</SelectItem>
-                <SelectItem value="En curso">En curso</SelectItem>
-                <SelectItem value="Cerrada">Cerrada</SelectItem>
-              </SelectContent>
-            </Select>
             <Select
               value={empresaFilter}
               onValueChange={(v) => {
@@ -363,6 +402,7 @@ export function AuditoriasContent({
                       </div>
                       <div className="flex flex-wrap items-center gap-2 mt-3">
                         {estadoBadge(a.estado)}
+                        <SemaforoAuditoriaBadge semaforo={a.semaforo} estado={a.estado} />
                         <span className="text-xs text-muted-foreground">
                           {a.revisados}/{a.total_items} revisados
                         </span>
@@ -397,7 +437,12 @@ export function AuditoriasContent({
                           {a.sucursal_nombre ?? `Sucursal ${a.sucursal_id}`}
                         </td>
                         <td className="py-3 px-2">{a.fecha_inicio}</td>
-                        <td className="py-3 px-2">{estadoBadge(a.estado)}</td>
+                        <td className="py-3 px-2">
+                          <div className="flex flex-wrap items-center gap-1">
+                            {estadoBadge(a.estado)}
+                            <SemaforoAuditoriaBadge semaforo={a.semaforo} estado={a.estado} />
+                          </div>
+                        </td>
                         <td className="py-3 px-2 text-muted-foreground">{a.auditor_nombre ?? "—"}</td>
                         <td className="py-3 px-2">
                           {a.revisados}/{a.total_items}
@@ -447,19 +492,20 @@ export function AuditoriasContent({
               </Select>
             </div>
             <div className="space-y-2">
-              <Label>2. Zona / región</Label>
+              <Label>2. Zona (opcional)</Label>
               <Select
-                value={createRegion || undefined}
+                value={createRegion || "all"}
                 onValueChange={(v) => {
-                  setCreateRegion(v)
+                  setCreateRegion(v === "all" ? "" : v)
                   setCreateSucursal("")
                 }}
                 disabled={!createEmpresa}
               >
                 <SelectTrigger className="min-h-11">
-                  <SelectValue placeholder={createEmpresa ? "Elegir zona" : "Primero elige empresa"} />
+                  <SelectValue placeholder="Todas las zonas" />
                 </SelectTrigger>
                 <SelectContent>
+                  <SelectItem value="all">Todas las zonas</SelectItem>
                   {regionesForCreate.map((r) => (
                     <SelectItem key={r} value={r}>
                       {r}
@@ -474,8 +520,9 @@ export function AuditoriasContent({
                 value={createSucursal}
                 onValueChange={setCreateSucursal}
                 colorCenters={colorCentersForCreate}
-                placeholder={createRegion ? "Seleccionar sucursal" : "Primero elige zona"}
+                placeholder={createEmpresa ? "Buscar sucursal" : "Primero elige empresa"}
                 allowAll={false}
+                disabled={!createEmpresa}
                 triggerClassName="w-full min-h-11"
               />
               <p className="text-xs text-muted-foreground">

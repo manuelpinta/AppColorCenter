@@ -62,6 +62,13 @@ export interface Equipo {
   notas: string | null
   /** Uso de la computadora (solo tipo Equipo de Computo); null en otros tipos. */
   uso_computadora?: UsoComputadora | null
+  /** Año de fabricación. null si la columna aún no existe o no se capturó. */
+  anio_fabricacion?: number | null
+  /** Mes de fabricación (1-12). Puede ir vacío. */
+  mes_fabricacion?: number | null
+  /** Usuario local que guardó el equipo por última vez. null en registros anteriores a este dato. */
+  modificado_por_id?: string | null
+  modificado_por_nombre?: string | null
   created_at: string
   updated_at: string
 }
@@ -99,7 +106,19 @@ export interface FotoMantenimiento {
   url: string
   fecha_foto: string
   descripcion: string | null
+  /** Foto marcada como hoja de servicio / soporte técnico. */
+  es_hoja_servicio: boolean
   created_at: string
+}
+
+/** Último mantenimiento del equipo, para la ficha y la auditoría. */
+export interface UltimoServicioResumen {
+  mantenimiento_id: string
+  fecha_mantenimiento: string
+  tipo: "Preventivo" | "Correctivo"
+  realizado_por: "Interno" | "Externo"
+  tecnico_responsable: string | null
+  hoja_servicio_url: string | null
 }
 
 export interface Mantenimiento {
@@ -187,6 +206,11 @@ export type IncidenciaWithEmpresa = Incidencia & { id: string; empresa_id: strin
 
 export type EstadoAuditoria = "En curso" | "Cerrada"
 
+/** Semáforo de la auditoría. Pendiente = sigue en curso. Los otros tres se calculan al cerrar. */
+export type SemaforoAuditoria = "Pendiente" | "Completa" | "Diferencias" | "Seguimiento"
+
+export type SemaforoCierre = Exclude<SemaforoAuditoria, "Pendiente">
+
 export type ResultadoAuditoriaItem = "Pendiente" | "Encontrado" | "No encontrado"
 
 export type EstadoAjuste = "Pendiente" | "Aprobado" | "Rechazado"
@@ -208,6 +232,8 @@ export const CAMPOS_AJUSTABLES = [
   "graficos",
   "windows_version",
   "so_64bits",
+  "anio_fabricacion",
+  "mes_fabricacion",
 ] as const
 
 export type CampoAjustable = (typeof CAMPOS_AJUSTABLES)[number]
@@ -227,6 +253,8 @@ export const CAMPO_AJUSTABLE_LABELS: Record<CampoAjustable, string> = {
   graficos: "Gráficos",
   windows_version: "Versión de Windows",
   so_64bits: "SO 64 bits",
+  anio_fabricacion: "Año de fabricación",
+  mes_fabricacion: "Mes de fabricación",
 }
 
 /** Datos del equipo para mostrar en renglones de auditoría y ajustes. */
@@ -252,6 +280,8 @@ export interface Auditoria {
   /** AAAA-MM-DD */
   fecha_cierre: string | null
   estado: EstadoAuditoria
+  /** null si la columna aún no existe. En curso se muestra como Pendiente aunque el valor guardado sea null. */
+  semaforo: SemaforoAuditoria | null
   notas: string | null
   created_at: string
   updated_at: string
@@ -373,3 +403,24 @@ export type AuditoriaDetalleWithEmpresa = AuditoriaWithEmpresa & {
   ajustes: AuditoriaAjusteWithEmpresa[]
   equipos_encontrados: AuditoriaEquipoEncontradoWithEmpresa[]
 }
+
+/** Equipo que dejó la auditoría en amarillo o rojo. No es una tabla. */
+export interface AvisoEquipoPendiente {
+  equipo_id: string | null
+  etiqueta: string
+  motivo: string
+}
+
+/** Vista de seguimiento: una auditoría cerrada en amarillo o rojo. No es una tabla. */
+export interface AvisoAuditoria {
+  id: string
+  auditoria_id: string
+  sucursal_nombre: string | null
+  semaforo: SemaforoCierre
+  titulo: string
+  detalle: string | null
+  created_at: string
+  equipos: AvisoEquipoPendiente[]
+}
+
+export type AvisoAuditoriaWithEmpresa = AvisoAuditoria & { id: string; empresa_id: string; auditoria_id: string }
