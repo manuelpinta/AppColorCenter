@@ -487,7 +487,9 @@ function ProponerCambiosDialog({
     setMarcaId("")
     setModeloId("")
     setError(null)
-    fetch(`/api/catalogos/marcas?empresa_id=${encodeURIComponent(empresaId)}`)
+    const q = new URLSearchParams({ empresa_id: empresaId })
+    if (equipo.tipo_equipo) q.set("tipo_equipo", equipo.tipo_equipo)
+    fetch(`/api/catalogos/marcas?${q}`)
       .then((r) => (r.ok ? r.json() : []))
       .then((data) => {
         const list = Array.isArray(data) ? data : []

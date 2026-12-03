@@ -328,11 +328,24 @@ function EquiposEncontradosSection({
       .then((r) => (r.ok ? r.json() : []))
       .then((data) => setTipos(Array.isArray(data) ? data : []))
       .catch(() => setTipos([]))
-    fetch(`/api/catalogos/marcas?empresa_id=${encodeURIComponent(empresaId)}`)
+  }, [showForm, empresaId])
+
+  useEffect(() => {
+    if (!showForm || !tipoId) {
+      setMarcas([])
+      return
+    }
+    const tipo = tipos.find((t) => t.id === tipoId)
+    const q = new URLSearchParams({
+      empresa_id: empresaId,
+      tipo_equipo_id: tipoId,
+    })
+    if (tipo?.nombre) q.set("tipo_equipo", tipo.nombre)
+    fetch(`/api/catalogos/marcas?${q}`)
       .then((r) => (r.ok ? r.json() : []))
       .then((data) => setMarcas(Array.isArray(data) ? data : []))
       .catch(() => setMarcas([]))
-  }, [showForm, empresaId])
+  }, [showForm, empresaId, tipoId, tipos])
 
   useEffect(() => {
     if (!showForm || !marcaId) {
@@ -458,7 +471,14 @@ function EquiposEncontradosSection({
           <CardContent className="pt-6 space-y-3">
             <div className="space-y-2">
               <Label>Tipo</Label>
-              <Select value={tipoId || "__none__"} onValueChange={(v) => setTipoId(v === "__none__" ? "" : v)}>
+              <Select
+                value={tipoId || "__none__"}
+                onValueChange={(v) => {
+                  setTipoId(v === "__none__" ? "" : v)
+                  setMarcaId("")
+                  setModeloId("")
+                }}
+              >
                 <SelectTrigger className="min-h-11">
                   <SelectValue placeholder="Tipo de equipo" />
                 </SelectTrigger>
@@ -481,9 +501,10 @@ function EquiposEncontradosSection({
                     setMarcaId(v)
                     setModeloId("")
                   }}
+                  disabled={!tipoId}
                 >
                   <SelectTrigger className="min-h-11">
-                    <SelectValue placeholder="Marca" />
+                    <SelectValue placeholder={tipoId ? "Marca" : "Elige tipo primero"} />
                   </SelectTrigger>
                   <SelectContent>
                     {marcas.map((m) => (
