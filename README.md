@@ -51,6 +51,10 @@ Copiar `.env.example` a `.env` y rellenar. Next.js **no** carga `.env.example`; 
 | `COMUN_DB_URL_*` | Opcional. Base comun por empresa para sucursales (tabla `sucursal`, opcional `zonas`). |
 | `SUCURSALES_TABLE`, `SUCURSALES_ID_COL`, `SUCURSALES_NOMBRE_COL`, `SUCURSALES_ZONA_COL` | Tabla/columnas de sucursal en comun (por defecto: `sucursal`, `num_suc`, `nombre`, `ZonaAsig`). |
 | `ZONAS_TABLE`, `ZONAS_JOIN_COL`, `ZONAS_NOMBRE_COL` | Si existe tabla zonas: nombre tabla, columna de join (`NumZona`), columna con nombre de zona (ej. `nomzona`). |
+| `SYNO_WEBDAV_URL`, `SYNO_WEBDAV_USER`, `SYNO_WEBDAV_PASS` | WebDAV del Synology. Sin alguna de las tres, la subida de fotos responde 503. |
+| `SYNO_WEBDAV_ROOT` | Carpeta del NAS. Por defecto `/Sistema de Tickets/Color Center`. |
+| `SYNO_WEBDAV_VERIFY` | `false` mientras el certificado del puerto 444 sea el de Synology. |
+| `SYNO_ENLACE_SECRET` | Llave HMAC de los enlaces de lectura. Distinta a la de SPISYS. |
 
 Detalle en `.env.example` y en `docs/database-schema.md`.
 

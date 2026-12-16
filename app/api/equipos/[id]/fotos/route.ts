@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
-import { findEquipoInAllBases, crearFotoEquipo, getEmpresaById, getAuditoriaEnCursoByEquipoId } from "@/lib/data"
-import { getSupabaseServer, SUPABASE_BUCKET_FOTOS } from "@/lib/supabase"
+import { findEquipoInAllBases, crearFotoEquipo, getAuditoriaEnCursoByEquipoId } from "@/lib/data"
+import { eliminar, guardar, NasError, NasRutaInvalida, rutaFotoEquipo, urlLectura } from "@/lib/nas-storage"
 import { isEmpresaAllowedForRequest } from "@/lib/db"
 import { userCanWrite, userCanAudit } from "@/lib/auth-roles"
 import { apiError } from "@/lib/api-error"
@@ -35,6 +35,7 @@ export async function POST(
   let url: string
   let fecha_foto: string
   let descripcion: string | null = null
+  let subidaAlNas = false
 
   if (contentType.includes("multipart/form-data")) {
     const formData = await request.formData()
@@ -56,25 +57,21 @@ export async function POST(
     fecha_foto = fecha
     descripcion = typeof desc === "string" && desc.trim() ? desc.trim() : null
 
+    const ext = file.name.includes(".") ? file.name.slice(file.name.lastIndexOf(".")) : ".jpg"
+    const archivo = `${Date.now()}-${sanitizeFileName(file.name) || "foto"}${ext}`
+    let ruta: string
     try {
-      const supabase = getSupabaseServer();
-      const ext = file.name.includes(".") ? file.name.slice(file.name.lastIndexOf(".")) : ".jpg";
-      const empresa = getEmpresaById(empresaId);
-      const empresaCodigo = (empresa?.codigo || empresaId).toString();
-      const sucSegment = `SUC${equipo.color_center_id}`;
-      // Ruta legible: CODIGO_EMPRESA / SUC<id_sucursal> / equipoId / timestamp-nombre.ext
-      // Ej: GALLCO/SUC105/45/...
-      const path = `${empresaCodigo}/${sucSegment}/${equipo.id}/${Date.now()}-${sanitizeFileName(file.name) || "foto"}${ext}`;
-      const { data: uploadData, error: uploadError } = await supabase.storage
-        .from(SUPABASE_BUCKET_FOTOS)
-        .upload(path, file, { contentType: file.type, upsert: false });
-      if (uploadError) {
-        return apiError(uploadError, "Error al subir la imagen", 502);
-      }
-      const { data: urlData } = supabase.storage.from(SUPABASE_BUCKET_FOTOS).getPublicUrl(uploadData.path);
-      url = urlData.publicUrl;
+      ruta = rutaFotoEquipo(empresaId, equipo.color_center_id, equipo.id, archivo)
+      url = await guardar(ruta, Buffer.from(await file.arrayBuffer()), file.type)
+      subidaAlNas = true
     } catch (err) {
-      return apiError(err, "No se pudo subir la imagen", 503);
+      if (err instanceof NasRutaInvalida) {
+        return NextResponse.json({ error: "No se pudo guardar la imagen" }, { status: 400 })
+      }
+      if (err instanceof NasError) {
+        return NextResponse.json({ error: "Almacenamiento de archivos no disponible." }, { status: 503 })
+      }
+      return apiError(err, "No se pudo subir la imagen", 503)
     }
   } else {
     let body: { url: string; fecha_foto: string; descripcion?: string | null };
@@ -95,15 +92,21 @@ export async function POST(
     descripcion = bodyDesc?.trim() || null;
   }
 
+  let foto
   try {
-    const foto = await crearFotoEquipo(pool, {
+    foto = await crearFotoEquipo(pool, {
       equipo_id: equipo.id,
       url,
       fecha_foto,
       descripcion,
-    });
-    return NextResponse.json({ foto });
+    })
   } catch (err) {
-    return apiError(err, "Error al guardar la foto", 400);
+    if (subidaAlNas) await eliminar(url).catch(() => {})
+    return apiError(err, "Error al guardar la foto", 400)
+  }
+  try {
+    return NextResponse.json({ foto: { ...foto, url: urlLectura(foto.url) } })
+  } catch (err) {
+    return apiError(err, "Almacenamiento de archivos no disponible.", 503)
   }
 }

@@ -6,6 +6,7 @@ const PUBLIC_PATH = "/login"
 const ORG_ERROR_PATH = "/sin-empresa"
 const ROLES_ERROR_PATH = "/sin-rol"
 const AUTH_PREFIX = "/auth"
+const NAS_PREFIX = "/api/archivos/nas/"
 
 /**
  * 1) Auth0 maneja /auth/* y sesión.
@@ -14,7 +15,12 @@ const AUTH_PREFIX = "/auth"
  */
 export async function middleware(request: NextRequest) {
   const pathname = request.nextUrl.pathname
-  const isPublic = pathname === PUBLIC_PATH || pathname === ORG_ERROR_PATH || pathname === ROLES_ERROR_PATH || pathname.startsWith(AUTH_PREFIX)
+  const isPublic =
+    pathname === PUBLIC_PATH ||
+    pathname === ORG_ERROR_PATH ||
+    pathname === ROLES_ERROR_PATH ||
+    pathname.startsWith(AUTH_PREFIX) ||
+    pathname.startsWith(NAS_PREFIX)
 
   const authResponse = await auth0.middleware(request)
 

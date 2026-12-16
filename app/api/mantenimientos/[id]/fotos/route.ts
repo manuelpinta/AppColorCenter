@@ -4,9 +4,8 @@ import { isEmpresaAllowedForRequest } from "@/lib/db"
 import {
   crearFotoMantenimiento,
   findMantenimientoInAllBases,
-  getEmpresaById,
 } from "@/lib/data"
-import { getSupabaseServer, SUPABASE_BUCKET_FOTOS } from "@/lib/supabase"
+import { eliminar, guardar, NasError, NasRutaInvalida, rutaFotoMantenimiento, urlLectura } from "@/lib/nas-storage"
 import { apiError } from "@/lib/api-error"
 
 function sanitizeFileName(name: string): string {
@@ -34,6 +33,7 @@ export async function POST(
   let fecha_foto: string
   let descripcion: string | null = null
   let es_hoja_servicio = false
+  let subidaAlNas = false
 
   const parseEsHojaServicio = (value: FormDataEntryValue | string | boolean | undefined | null): boolean => {
     if (value === true || value === "true" || value === "1") return true
@@ -61,22 +61,19 @@ export async function POST(
     descripcion = typeof desc === "string" && desc.trim() ? desc.trim() : null
     es_hoja_servicio = parseEsHojaServicio(formData.get("es_hoja_servicio"))
 
+    const ext = file.name.includes(".") ? file.name.slice(file.name.lastIndexOf(".")) : ".jpg"
+    const archivo = `${Date.now()}-${sanitizeFileName(file.name) || "foto"}${ext}`
     try {
-      const supabase = getSupabaseServer()
-      const ext = file.name.includes(".") ? file.name.slice(file.name.lastIndexOf(".")) : ".jpg"
-      const empresa = getEmpresaById(found.empresaId)
-      const empresaCodigo = (empresa?.codigo || found.empresaId).toString()
-      const path = `${empresaCodigo}/MANTENIMIENTOS/${found.mantenimiento.equipo_id}/${found.mantenimiento.id}/${Date.now()}-${sanitizeFileName(file.name) || "foto"}${ext}`
-
-      const { data: uploadData, error: uploadError } = await supabase.storage
-        .from(SUPABASE_BUCKET_FOTOS)
-        .upload(path, file, { contentType: file.type, upsert: false })
-      if (uploadError) {
-        return apiError(uploadError, "Error al subir la imagen", 502)
-      }
-      const { data: urlData } = supabase.storage.from(SUPABASE_BUCKET_FOTOS).getPublicUrl(uploadData.path)
-      url = urlData.publicUrl
+      const ruta = rutaFotoMantenimiento(found.empresaId, found.mantenimiento.equipo_id, found.mantenimiento.id, archivo)
+      url = await guardar(ruta, Buffer.from(await file.arrayBuffer()), file.type)
+      subidaAlNas = true
     } catch (err) {
+      if (err instanceof NasRutaInvalida) {
+        return NextResponse.json({ error: "No se pudo guardar la imagen" }, { status: 400 })
+      }
+      if (err instanceof NasError) {
+        return NextResponse.json({ error: "Almacenamiento de archivos no disponible." }, { status: 503 })
+      }
       return apiError(err, "No se pudo subir la imagen", 503)
     }
   } else {
@@ -98,16 +95,22 @@ export async function POST(
     es_hoja_servicio = parseEsHojaServicio(body.es_hoja_servicio)
   }
 
+  let foto
   try {
-    const foto = await crearFotoMantenimiento(found.pool, {
+    foto = await crearFotoMantenimiento(found.pool, {
       mantenimiento_id: found.mantenimiento.id,
       url,
       fecha_foto,
       descripcion,
       es_hoja_servicio: es_hoja_servicio || undefined,
     })
-    return NextResponse.json({ foto })
   } catch (err) {
+    if (subidaAlNas) await eliminar(url).catch(() => {})
     return apiError(err, "Error al guardar la foto", 400)
+  }
+  try {
+    return NextResponse.json({ foto: { ...foto, url: urlLectura(foto.url) } })
+  } catch (err) {
+    return apiError(err, "Almacenamiento de archivos no disponible.", 503)
   }
 }
