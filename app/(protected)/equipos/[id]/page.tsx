@@ -25,6 +25,7 @@ import { SucursalCerradaBadge } from "@/components/sucursal-cerrada-badge"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { userCanEditNormatividadFields, userCanWrite, userCanAudit, userCanViewAuditorias } from "@/lib/auth-roles"
+import { urlLectura } from "@/lib/nas-storage"
 import {
   ArrowLeft,
   ArrowRightLeft,
@@ -576,7 +577,11 @@ export default async function EquipoDetailPage({
             </div>
 
             <div className="order-2 lg:order-none">
-            <EquipoFotosSection equipoId={compositeId} fotos={fotos} canWrite={canUploadFotos} />
+            <EquipoFotosSection
+              equipoId={compositeId}
+              fotos={fotos.map((foto) => ({ ...foto, url: urlLectura(foto.url) ?? foto.url }))}
+              canWrite={canUploadFotos}
+            />
             </div>
 
             <div className="order-5 space-y-6 lg:order-none">

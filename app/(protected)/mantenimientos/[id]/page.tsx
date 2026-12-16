@@ -12,6 +12,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { userCanWrite } from "@/lib/auth-roles"
+import { urlLectura } from "@/lib/nas-storage"
 import {
   ArrowLeft,
   Edit,
@@ -219,7 +220,7 @@ export default async function DetalleMantenimientoPage({ params }: { params: Pro
         <div className="mt-4">
           <MantenimientoFotosSection
             mantenimientoId={id}
-            fotos={fotos}
+            fotos={fotos.map((foto) => ({ ...foto, url: urlLectura(foto.url) ?? foto.url }))}
             canWrite={canWrite}
           />
         </div>
